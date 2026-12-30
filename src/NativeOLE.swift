@@ -292,6 +292,23 @@ enum ChemDrawOLE {
         for v in [14, 20, 0, 16, 20] { emf.appendLE(v) }
         return (emf, hmW, hmH)
     }
+    static func inDrawExtentEMU(_ object:Data) -> (width:Int, height:Int)? {
+        guard let storage = try? CompoundFile(object),
+              storage.directories[0].subdata(in:80..<96) == inDrawClassID,
+              let streams = try? storage.rootStreams(),
+              let idx = streams["Contents"],
+              let data = try? storage.read(idx) else { return nil }
+        var pos = 0
+        for _ in 0..<3 {
+            guard pos + 4 <= data.count, let len = try? data.integer(pos,4), len >= 0, pos + 4 + len <= data.count else { return nil }
+            pos += 4 + len
+        }
+        guard pos + 12 <= data.count,
+              let hmW = try? data.integer(pos + 4, 4),
+              let hmH = try? data.integer(pos + 8, 4),
+              hmW > 0, hmH > 0 else { return nil }
+        return (hmW * 360, hmH * 360)
+    }
     static func createInDrawOLE(source:Data, preview:Data, original:Data? = nil) throws -> Data {
         try validateSource(source)
         try require(isInDrawIntSource(source), L("ole.cdx"))
@@ -563,10 +580,14 @@ enum ChemDrawOLE {
             rels.rootElement()!.addChild(node.copy() as! XMLElement)
         }
         let extent = try nodes(frame,"./*[local-name()='xfrm']/*[local-name()='ext']").first
+        let oleExtent = inDrawExtentEMU(object)
         if let extent, let width = Int(attribute(extent,"cx")), width > 0 {
             let height = Int((Double(width)*(try svgAspect(vector))).rounded())
             set(extent,"cy",String(height))
-            for object in objects { set(object,"imgW",String(width)); set(object,"imgH",String(height)) }
+            for objectNode in objects {
+                set(objectNode,"imgW",String(oleExtent?.width ?? width))
+                set(objectNode,"imgH",String(oleExtent?.height ?? height))
+            }
             for picExtent in try nodes(frame,".//*[local-name()='pic']/*[local-name()='spPr']/*[local-name()='xfrm']/*[local-name()='ext']") { set(picExtent,"cx",String(width)); set(picExtent,"cy",String(height)) }
         }
         for node in objects { set(node,"r:id",objectRel) }
@@ -622,7 +643,9 @@ enum ChemDrawOLE {
         let archive = try OfficeArchive(template)
         var parts = [String:Data]()
         for name in archive.entries.keys { parts[name] = try archive.read(name) }
-        let width = 5080000, height = Int(Double(width) * (try svgAspect(vector)))
+        let oleExtent = inDrawExtentEMU(object)
+        let width = oleExtent?.width ?? 5080000
+        let height = try oleExtent?.height ?? Int(Double(width) * svgAspect(vector))
         let oleDisplayName = programID == inDrawProgramID ? "InDraw Object" : "CS ChemDraw Drawing"
         let frame = """
         <p:graphicFrame xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">

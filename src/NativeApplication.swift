@@ -43,6 +43,8 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
     var finishButton: NSButton!
     var timer: Timer?
     var accessibilityObserver: NSObjectProtocol?
+    var accessibilitySettleUntil = Date.distantPast
+    var accessibilitySyncWorkItem: DispatchWorkItem?
     var setupAttentionShown = false
     var checking = false
     var officeAccessDenied = Set<String>()
@@ -96,7 +98,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         let newHost = OfficeHost.allCases.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0.bundle) != nil && !configured.contains($0.rawValue) }
         if ApplicationLaunchPolicy.showsSetup(requested:setupRequested || newHost,completedVersion:completed,currentVersion:version) {
             showSetup()
-            if !accessibilityGranted() { requestAccessibility() }
+            if !AXIsProcessTrusted() { requestAccessibility() }
         }
         accessibilityObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("com.apple.accessibility.api"),
@@ -108,22 +110,23 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         timer = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in self?.refreshSetup() }
         refreshSetup(force:true)
     }
-    private func accessibilityGranted() -> Bool {
-        // CGPreflightPostEventAccess queries tccd live without HIServices' in-process
-        // AXIsProcessTrusted() cache, which otherwise gets poisoned when checked during
-        // the ~15ms race between com.apple.accessibility.api and TCCAccessSetInternal.
-        CGPreflightPostEventAccess()
-    }
     private func handleAccessibilityChange() {
-        for delay in [0.05, 0.2, 0.5] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.syncAccessibilityState(triggerRefreshIfNeeded: true)
-            }
+        // System Settings posts com.apple.accessibility.api ~5-20ms BEFORE tccd commits
+        // the new Accessibility state, and HIServices clears its AXIsProcessTrusted()
+        // cache on this notification. Defer reading until after tccd commits so we never
+        // latch the stale pre-toggle value into HIServices' cache.
+        accessibilitySettleUntil = Date().addingTimeInterval(0.25)
+        accessibilitySyncWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.syncAccessibilityState(triggerRefreshIfNeeded: true)
         }
+        accessibilitySyncWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: workItem)
     }
     private func syncAccessibilityState(triggerRefreshIfNeeded: Bool) {
         guard !preview && !selfTest && !quitting else { return }
-        let trusted = accessibilityGranted()
+        guard Date() >= accessibilitySettleUntil else { return }
+        let trusted = AXIsProcessTrusted()
         if !trusted {
             if requirements.accessibility || helper?.isRunning == true {
                 handleAccessibilityRevoked(message: nil)
@@ -500,7 +503,8 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
                 let word = !hosts.contains("word") || (failure == nil && installer.hostIssues["word"] == nil)
                 let powerpoint = !hosts.contains("powerpoint") || (failure == nil && installer.hostIssues["powerpoint"] == nil)
                 let excel = !hosts.contains("excel") || (failure == nil && installer.hostIssues["excel"] == nil)
-                requirements = SetupRequirements(word:word,powerpoint:powerpoint,excel:excel,accessibility:accessibilityGranted(),applications:hasChemDraw && !hosts.isEmpty)
+                let trusted = Date() >= accessibilitySettleUntil ? AXIsProcessTrusted() : requirements.accessibility
+                requirements = SetupRequirements(word:word,powerpoint:powerpoint,excel:excel,accessibility:trusted,applications:hasChemDraw && !hosts.isEmpty)
                 for (host,name,ok) in [("word","Word",word),("powerpoint","PowerPoint",powerpoint),("excel","Excel",excel)] {
                     let text: String
                     if !hosts.contains(host) { text = L("native.094",name) }
@@ -603,8 +607,9 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
                     self.shutdownTimeout?.cancel(); self.shutdownTimeout = nil
                     NSApp.terminate(nil); return
                 }
-                if wasStoppingForRevocation || health?.phase == .accessibilityRevoked || !self.accessibilityGranted() {
-                    if self.accessibilityGranted() {
+                let trusted = Date() >= self.accessibilitySettleUntil ? AXIsProcessTrusted() : false
+                if wasStoppingForRevocation || health?.phase == .accessibilityRevoked || !trusted {
+                    if trusted {
                         self.syncAccessibilityState(triggerRefreshIfNeeded: true)
                     } else {
                         self.handleAccessibilityRevoked(message:health?.message)
@@ -675,6 +680,8 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         }
         shutdownTimeout?.cancel(); shutdownTimeout = nil
         timer?.invalidate()
+        accessibilitySyncWorkItem?.cancel()
+        accessibilitySyncWorkItem = nil
         if let accessibilityObserver {
             DistributedNotificationCenter.default().removeObserver(accessibilityObserver)
             self.accessibilityObserver = nil

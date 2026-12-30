@@ -299,6 +299,8 @@ var tapSource: CFRunLoopSource?
 let monitorLoop = NativeMonitorLoop()
 var tapTornDown = false
 var accessibilityRevoked = false
+var accessibilitySettleUntil = Date.distantPast
+var accessibilityCheckWorkItem: DispatchWorkItem?
 
 @Sendable func teardownTap() {
     guard !tapTornDown else { return }
@@ -654,7 +656,7 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     if event.getIntegerValueField(.eventSourceUserData) == nativeOLEReplaySignature { return Unmanaged.passUnretained(event) }
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         interceptedClick.reset()
-        guard CGPreflightPostEventAccess() else {
+        if Date() >= accessibilitySettleUntil && !AXIsProcessTrusted() {
             revokeAccessibilityAndExit()
             return Unmanaged.passUnretained(event)
         }
@@ -793,7 +795,7 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     return Unmanaged.passUnretained(event)
 }
 
-guard CGPreflightPostEventAccess() && AXIsProcessTrusted() else {
+guard AXIsProcessTrusted() else {
     emit(["event": "fatal", "message": L("native.005")])
     exit(2)
 }
@@ -817,14 +819,16 @@ let accessibilityObserver = DistributedNotificationCenter.default().addObserver(
     object: nil,
     queue: .main
 ) { _ in
-    // com.apple.accessibility.api fires ~15ms before TCCAccessSetInternal commits.
-    // Query CGPreflightPostEventAccess() (uncached live tccd check) after settle delays
-    // so we never poison HIServices' in-process AXIsProcessTrusted() cache.
-    for delay in [0.05, 0.2, 0.5] {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            if !CGPreflightPostEventAccess() { revokeAccessibilityAndExit() }
-        }
+    // com.apple.accessibility.api fires ~5-20ms before TCCAccessSetInternal commits
+    // and clears HIServices' in-process AXIsProcessTrusted() cache. Wait 200ms before
+    // querying AXIsProcessTrusted() so we always read the committed post-toggle state.
+    accessibilitySettleUntil = Date().addingTimeInterval(0.20)
+    accessibilityCheckWorkItem?.cancel()
+    let workItem = DispatchWorkItem {
+        if !AXIsProcessTrusted() { revokeAccessibilityAndExit() }
     }
+    accessibilityCheckWorkItem = workItem
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.20, execute: workItem)
 }
 let focusObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didDeactivateApplicationNotification,object:nil,queue:.main) { _ in invalidatePasteMenu() }
 let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { note in
@@ -834,16 +838,10 @@ let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSW
     emit(["event":"applicationExited","bundle":bundle])
 }
 monitorLoop.run(
-    parentIsAlive: {
-        guard CGPreflightPostEventAccess() else {
-            revokeAccessibilityAndExit()
-            return false
-        }
-        return getppid() == parentPID && kill(parentPID, 0) == 0
-    },
-    cleanup: { teardownTap() },
-    interval: 0.25
+    parentIsAlive: { getppid() == parentPID && kill(parentPID, 0) == 0 },
+    cleanup: { teardownTap() }
 )
+accessibilityCheckWorkItem?.cancel()
 DistributedNotificationCenter.default().removeObserver(accessibilityObserver)
 NSWorkspace.shared.notificationCenter.removeObserver(focusObserver)
 NSWorkspace.shared.notificationCenter.removeObserver(exitObserver)

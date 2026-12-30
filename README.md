@@ -47,7 +47,7 @@ English | [简体中文](README_CN.md)
   - Automatically prunes temporary add-in entries from InDraw's `openHistory.json` on close (**0 temporary entries**).
   - Reuses fixed transport/edit filenames (`ChemOLE-Transport.pptx` for PowerPoint, `ChemOLE-Edit.cdx` for ChemDraw) with `addsToRecentItems = false` so PowerPoint and ChemDraw Recent lists stay uncluttered (**at most 1 entry**).
 - **Apple macOS HIG icon & unified bilingual UI**: Re-proportioned app icon (`824/1024` HIG grid) and `14.5 pt` menu bar icon; unified Simplified Chinese / English UI following macOS system language; removed upstream auto-updater to prevent overwriting fork builds.
-- **Live Accessibility-revocation freeze protection**: Both `event-monitor` and the main app subscribe to `com.apple.accessibility.api` and run a lightweight `0.25s` trust watchdog so revoking Accessibility while running immediately tears down the `CGEventTap` (avoiding macOS `WindowServer` input lockups) and automatically resumes once re-enabled.
+- **Live Accessibility-revocation freeze protection**: Both `event-monitor` and the main app subscribe to `com.apple.accessibility.api` so revoking Accessibility while running automatically tears down the `CGEventTap` within ~0.2–0.3s (avoiding macOS `WindowServer` input lockups) and seamlessly resumes once re-enabled.
 
 ---
 
@@ -232,7 +232,7 @@ The table below is for users running **Mac + MS Office + InDraw**, comparing loc
 >
 > Because this app (and upstream builds) runs as a menu-bar agent (`LSUIElement`, hidden from the Dock) with an active global `CGEventTap` helper (`event-monitor`), revoking Accessibility permission in **System Settings → Privacy & Security → Accessibility** while an unprotected build is running can cause macOS `WindowServer` to reject event re-injection (`Sender is prohibited from synthesizing events`), making **mouse clicks and keyboard input appear completely frozen** (typically forcing a hard reboot).
 >
-> *Note: `ChemOLE Add-in for Mac` now includes live Accessibility-revocation teardown protection (automatically destroying its `CGEventTap` within 0.25s and recovering seamlessly), whereas **upstream `ChemDraw Add-in for Mac` does not**. Following the safe order below is still strongly recommended:*
+> *Note: `ChemOLE Add-in for Mac` now includes live Accessibility-revocation teardown protection (automatically destroying its `CGEventTap` within ~0.2–0.3s and recovering seamlessly), whereas **upstream `ChemDraw Add-in for Mac` does not**. Following the safe order below is still strongly recommended:*
 >
 > **Safe order for revoking permission, re-authorizing, uninstalling, or migrating from an older build:**
 > 1. Quit the app from the top menu bar first (and verify in Activity Monitor that neither the app nor `event-monitor` is running).

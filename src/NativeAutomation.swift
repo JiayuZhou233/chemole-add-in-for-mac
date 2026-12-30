@@ -67,6 +67,7 @@ protocol ChemistryAutomation: AnyObject {
     func close(_ path:URL, gesture:String) throws
     func closeWithoutActivation(_ path:URL) throws
     func activateOffice(_ host:String, _ document:String, _ id:String) throws -> String
+    func pruneInDrawOpenHistory()
 }
 extension ChemistryAutomation {
     var supportsNativeOLE: Bool { false }
@@ -96,6 +97,7 @@ extension ChemistryAutomation {
     func close(_ path:URL, gesture:String) throws { try close(path) }
     func preferredApplication() throws -> ChemDrawApplication { try application() }
     func preferredApplication(requiredKind: ChemEditorKind?) throws -> ChemDrawApplication { try preferredApplication() }
+    func pruneInDrawOpenHistory() {}
 }
 class NativeAutomation: ChemistryAutomation {
     var supportsNativeOLE: Bool { true }
@@ -229,7 +231,8 @@ class NativeAutomation: ChemistryAutomation {
                 preparation[4] = String(oldW * widthScale)
             }
             let pending = "CFM_OLE_PENDING:"+UUID().uuidString.lowercased()
-            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("CFM-OLE-"+UUID().uuidString).appendingPathExtension("pptx")
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("ChemOLE-Transport.pptx")
+            try? FileManager.default.removeItem(at:temporary)
             var openedTransport = false
             defer {
                 if openedTransport { _ = try? office("ole-transport-close","powerpoint",[temporary.path]) }
@@ -262,7 +265,8 @@ class NativeAutomation: ChemistryAutomation {
     private func withPowerPointGroupSnapshot<T>(_ document:String,target:String,_ body:(URL,[String]) throws -> T) throws -> T {
         let directory = try oleTransportDirectory("powerpoint")
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-        let file = directory.appendingPathComponent("CFM-group-"+UUID().uuidString).appendingPathExtension("pptx")
+        let file = directory.appendingPathComponent("ChemOLE-Group-Snapshot.pptx")
+        try? FileManager.default.removeItem(at:file)
         defer { try? FileManager.default.removeItem(at:file) }
         try Data(contentsOf:root.appendingPathComponent("assets/ole-transport.pptx")).write(to:file,options:.atomic)
         try command(monitor,["--open-document-background",OfficeHost.powerpoint.bundle,file.path])
@@ -277,7 +281,8 @@ class NativeAutomation: ChemistryAutomation {
     private func transferPowerPointGroup(_ arguments:[String],object:Data,vector:Data) throws {
         let pending = "CFM_OLE_PENDING:"+UUID().uuidString.lowercased()
         let directory = try oleTransportDirectory("powerpoint")
-        let transport = directory.appendingPathComponent("CFM-group-update-"+UUID().uuidString).appendingPathExtension("pptx")
+        let transport = directory.appendingPathComponent("ChemOLE-Group-Transport.pptx")
+        try? FileManager.default.removeItem(at:transport)
         var openedTransport = false
         defer {
             if openedTransport { _ = try? office("ole-transport-close","powerpoint",[transport.path]) }
@@ -457,7 +462,8 @@ class NativeAutomation: ChemistryAutomation {
             let preparation = try office(action+"-prepare","excel",arguments).components(separatedBy:"\t")
             try require(preparation.count == 7,L("ole.clipboard"))
             let pending = "CFM_OLE_PENDING:"+UUID().uuidString.lowercased()
-            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("CFM-OLE-"+UUID().uuidString).appendingPathExtension("xlsx")
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("ChemOLE-Transport.xlsx")
+            try? FileManager.default.removeItem(at:temporary)
             var opened = false
             defer {
                 if opened { _ = try? office("ole-transport-close","excel",[temporary.path]) }
@@ -791,6 +797,19 @@ class NativeAutomation: ChemistryAutomation {
         let data = try Data(contentsOf:vector), png = try renderPNG(data)
         try png.write(to:image)
         snapshotPreview = (data,png)
+    }
+    func pruneInDrawOpenHistory() {
+        let history = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/InDrawConfig/openHistory.json")
+        guard let data = try? Data(contentsOf:history),
+              var dict = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else { return }
+        let before = dict.count
+        for key in Array(dict.keys) where key.contains("/ChemOffice/work/") {
+            dict.removeValue(forKey:key)
+        }
+        guard dict.count != before,
+              let updated = try? JSONSerialization.data(withJSONObject:dict,options:[.sortedKeys]) else { return }
+        try? updated.write(to:history,options:.atomic)
     }
     private func readInDrawOpenHistorySVG(for livePath:URL, minimumTimeMs:Double) -> Data? {
         let history = FileManager.default.homeDirectoryForCurrentUser

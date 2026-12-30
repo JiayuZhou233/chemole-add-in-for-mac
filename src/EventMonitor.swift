@@ -100,7 +100,7 @@ if CommandLine.arguments.count == 4 && ["--open-document","--open-document-backg
     }
     let configuration = NSWorkspace.OpenConfiguration()
     configuration.activates = CommandLine.arguments[1] == "--open-document"
-    if !configuration.activates { configuration.addsToRecentItems = false }
+    configuration.addsToRecentItems = false
     var completed = false
     var failure: Error?
     NSWorkspace.shared.open([document], withApplicationAt: application, configuration: configuration) { _, error in
@@ -221,7 +221,7 @@ if CommandLine.arguments.count == 5 && CommandLine.arguments[1] == "--reveal-che
         return CGRect(x:values[0],y:values[1],width:values[2],height:values[3])
     }
     let source = URL(fileURLWithPath:CommandLine.arguments[3]).resolvingSymlinksInPath()
-    guard source.lastPathComponent.hasPrefix("CFM-"),
+    guard source.lastPathComponent.hasPrefix("CFM-") || source.lastPathComponent.hasPrefix("ChemOLE-"),
           let app = runningApplication(CommandLine.arguments[2]),
           let metadata = try? JSONSerialization.jsonObject(with:Data(CommandLine.arguments[4].utf8)) as? [String:Any],
           let page = rectangle(metadata["page"]), let drawing = rectangle(metadata["drawing"]), page.contains(drawing),

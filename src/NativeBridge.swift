@@ -44,7 +44,11 @@ class NativeBridge {
         try prepare()
         let data = try value.map { try JSONSerialization.data(withJSONObject:$0) } ?? session.map { try JSONEncoder().encode($0) } ?? Data("{}".utf8)
         try data.write(to:state,options:.atomic)
-        if value == nil, let session { try data.write(to:URL(fileURLWithPath:session.path).deletingLastPathComponent().appendingPathComponent("session.json"),options:.atomic) }
+        if value == nil, let session {
+            let sessionDir = work.appendingPathComponent("sessions/\(session.id)")
+            try FileManager.default.createDirectory(at:sessionDir,withIntermediateDirectories:true)
+            try data.write(to:sessionDir.appendingPathComponent("session.json"),options:.atomic)
+        }
     }
     func restore() throws {
         try prepare()
@@ -218,6 +222,7 @@ class NativeBridge {
         try FileManager.default.copyItem(at:path,to:recovery.appendingPathComponent(path.lastPathComponent))
         try JSONEncoder().encode(previous).write(to:recovery.appendingPathComponent("session.json"))
         record("closed_session_retained",["drawing_id":previous.id,"recovery":recovery.path])
+        if previous.chemApplication?.kind == .indraw { automation.pruneInDrawOpenHistory() }
         session = nil; editingOpen = false; try writeState()
     }
     func begin(_ host:String, tag selection:String, reference:String? = nil) throws {
@@ -289,7 +294,15 @@ class NativeBridge {
         let directory = work.appendingPathComponent("sessions/"+decoded.id)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         let ext = sourceExtension(decoded.source)
-        let path = directory.appendingPathComponent("CFM-\(decoded.id).\(ext)")
+        let path: URL
+        if app.kind == .chemdraw {
+            let activeDir = work.appendingPathComponent("active")
+            try FileManager.default.createDirectory(at:activeDir,withIntermediateDirectories:true)
+            path = activeDir.appendingPathComponent("ChemOLE-Edit.\(ext)")
+        } else {
+            automation.pruneInDrawOpenHistory()
+            path = directory.appendingPathComponent("CFM-\(decoded.id).\(ext)")
+        }
         try decoded.source.write(to:path)
         try decoded.source.write(to:directory.appendingPathComponent("original."+ext))
         if let originalOLE { try originalOLE.write(to:directory.appendingPathComponent("original.ole")) }
@@ -373,7 +386,8 @@ class NativeBridge {
         guard var current = session else { return false }
         if current.syncedSourceRevision == nil { current.syncedSourceRevision = try sha256(decodeSource(current.originalTag).source) }
         current.busy = true; session = current; try writeState()
-        let path = URL(fileURLWithPath:current.path), directory = path.deletingLastPathComponent()
+        let path = URL(fileURLWithPath:current.path), directory = work.appendingPathComponent("sessions/"+current.id)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         let image = directory.appendingPathComponent("preview-\(UUID().uuidString).png")
         do {
             if let app = current.chemApplication { automation.useApplication(app) }
@@ -411,6 +425,10 @@ class NativeBridge {
                         return true
                     }
                     editingOpen = false
+                    if current.chemApplication?.kind == .indraw {
+                        Thread.sleep(forTimeInterval:0.15)
+                        automation.pruneInDrawOpenHistory()
+                    }
                     _ = try automation.activateOffice(current.host,current.document,current.id)
                     session = nil; try writeState()
                     record("closed_synced",["host":current.host,"drawing_id":current.id,"gesture":gesture])
@@ -469,6 +487,10 @@ class NativeBridge {
                     return true
                 }
                 editingOpen = false
+                if current.chemApplication?.kind == .indraw {
+                    Thread.sleep(forTimeInterval:0.15)
+                    automation.pruneInDrawOpenHistory()
+                }
                 let front = try automation.activateOffice(current.host,current.document,current.id)
                 record("committed",["host":current.host,"drawing_id":current.id,"gesture":gesture,"source_sha256":sha256(writeSource),"bytes":writeSource.count,"frontmost_app":front])
                 session = nil

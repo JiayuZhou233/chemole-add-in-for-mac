@@ -219,12 +219,22 @@ The table below is for users running **Mac + MS Office + InDraw**, comparing loc
 
 1. Download `ChemOLE-Add-in-for-Mac-*-universal.dmg` from the [Releases](https://github.com/JiayuZhou233/chemole-add-in-for-mac/releases/latest) page.
 2. Open the DMG and drag **ChemOLE Add-in for Mac.app** into **Applications**.
-   - If you previously installed upstream `ChemDraw Add-in for Mac.app`, quit and remove it first so both apps do not compete for the same event tap and local port (`17524`).
+   - If you previously installed upstream `ChemDraw Add-in for Mac.app`, **quit it completely from the menu bar first** (verify no background process remains), then follow the safe order in the warning below to disable its Login Item, remove its Accessibility entry, and delete the old app so both apps do not compete for the same event tap and local port (`17524`).
    - Because fork releases are locally ad-hoc signed (without a paid Apple Developer ID), on first launch macOS Gatekeeper may ask for confirmation: right-click the app → **Open** (or allow it under **System Settings → Privacy & Security**).
 3. Complete the **Setup & Permissions** prompts:
    - Grant **Accessibility** access to `ChemOLE Add-in for Mac`.
    - Allow **Files & Folders** and **Automation** permissions when prompted for Word, PowerPoint, Excel, ChemDraw, and InDraw.
 4. Use the **menu bar icon** anytime to check status, switch editors, open setup/repair, toggle Launch at Login, or quit. Reopen from **Applications** or Spotlight to show the main window.
+
+> [!WARNING]
+> **Always quit the app completely before disabling or removing its Accessibility permission (including upstream `ChemDraw Add-in for Mac`)!**
+>
+> Because this app runs as a menu-bar agent (`LSUIElement`, hidden from the Dock) with an active global `CGEventTap` helper (`event-monitor`), revoking its Accessibility permission in **System Settings → Privacy & Security → Accessibility** while it is still running can cause macOS `WindowServer` to reject event re-injection (`Sender is prohibited from synthesizing events`), making **mouse clicks and keyboard input appear completely frozen** (typically forcing a hard reboot).
+>
+> **Safe order for revoking permission, re-authorizing, uninstalling, or migrating from an older build:**
+> 1. Quit the app from the top menu bar first (and verify in Activity Monitor that neither the app nor `event-monitor` is running).
+> 2. If uninstalling or migrating, disable its Login Item in **System Settings → General → Login Items & Extensions**.
+> 3. Only **after** the processes have exited, toggle off or remove the entry in **System Settings → Privacy & Security → Accessibility**.
 
 ---
 
@@ -236,6 +246,22 @@ The table below is for users running **Mac + MS Office + InDraw**, comparing loc
 | **Insert a `.cdx` / `.cdxml` file** | Copy a single `.cdx` or `.cdxml` file in **Finder** (**⌘C**) → paste (**⌘V**) in Office → embeds as standard ChemDraw OLE |
 | **Edit any structure** | **Double-click** a managed OLE, Windows ChemDraw/InDraw OLE, or legacy Mac ChemDraw/InDraw PDF picture → edit → **⌘S** or close window to sync back |
 | **Peek without modifying** | Double-click to inspect → close window without editing → returns to Office with **zero Undo entries** |
+
+---
+
+## Uninstalling & Troubleshooting
+
+### Re-authorizing Accessibility After an Update
+Because local releases use ad-hoc signing, replacing the app with a newer build may require re-granting Accessibility permission. Whenever you need to toggle off or remove and re-add the Accessibility entry, always follow this order:
+1. **Quit `ChemOLE Add-in for Mac` completely first** (from the top menu bar, and verify in Activity Monitor that both the app and `event-monitor` have exited).
+2. Open **System Settings → Privacy & Security → Accessibility**, remove the old entry, and re-add `/Applications/ChemOLE Add-in for Mac.app`.
+3. Relaunch the app.
+
+### Safe Uninstall or Migration from an Older Build
+1. Quit the app completely from the top menu bar first (never disable Accessibility while the app is running, as doing so can freeze global mouse/keyboard input).
+2. Disable its Login Item in **System Settings → General → Login Items & Extensions**.
+3. Remove the entry in **System Settings → Privacy & Security → Accessibility**.
+4. Move the app bundle to the Trash.
 
 ---
 

@@ -624,7 +624,10 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
         && event.flags.contains(.maskCommand) && !event.flags.contains(.maskShift)
         && !event.flags.contains(.maskAlternate) && !event.flags.contains(.maskControl)
     // Typing and native saves need no synchronous accessibility round trip.
+    // InDraw runs as a multi-tab Electron window; let native Command-W close tabs
+    // while file-save observation syncs edits on Command-S.
     guard closeKey || type == .leftMouseDown,
+          current["chemBundle"] as? String != ChemDrawApplication.inDrawBundle,
           let title = current["windowTitle"] as? String else { return Unmanaged.passUnretained(event) }
     let candidateWindow: AXUIElement?
     if matchesSessionApplication(front, current) {

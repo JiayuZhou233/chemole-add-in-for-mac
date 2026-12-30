@@ -217,10 +217,16 @@ class NativeBridge {
                 if let app = previous.chemApplication { automation.useApplication(app) }
                 try automation.open(path); editingOpen = true; record("edit_resumed",["host":host,"drawing_id":requestedID,"document":document]); return
             }
-            if try automation.isOpen(path) {
-                try automation.open(path); throw ChemOfficeError(L("native.138"))
+            if previous.chemApplication?.kind == .indraw {
+                // Electron multi-tab windows cannot be queried per-tab; archive
+                // the previous InDraw draft cleanly so switching structures never locks up.
+                try archiveSession(previous)
+            } else {
+                if try automation.isOpen(path) {
+                    try automation.open(path); throw ChemOfficeError(L("native.138"))
+                }
+                try archiveSession(previous)
             }
-            try archiveSession(previous)
         }
         let envelope: String
         if rawOLE {
@@ -233,6 +239,7 @@ class NativeBridge {
         let decoded = try decodeSource(envelope)
         try require(decoded.id == requestedID,L("native.139"))
         let app = try automation.preferredApplication()
+        automation.useApplication(app)
         let directory = work.appendingPathComponent("sessions/"+decoded.id)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         let ext = decoded.source.starts(with:Data("VjCD0100".utf8)) ? "cdx" : "cdxml"
@@ -324,18 +331,20 @@ class NativeBridge {
         let image = directory.appendingPathComponent("preview-\(UUID().uuidString).png")
         do {
             if let app = current.chemApplication { automation.useApplication(app) }
-            let source: Data
-            if let savedSource { source = savedSource }
-            else if try automation.isOpen(path) { source = try automation.saveSource(path) }
-            else { source = try Data(contentsOf:path) }
-            try validateSource(source)
+            let rawSource: Data
+            if let savedSource { rawSource = savedSource }
+            else if try automation.isOpen(path) { rawSource = try automation.saveSource(path) }
+            else { rawSource = try Data(contentsOf:path) }
+            try validateSource(rawSource)
+            let rawRevision = sha256(rawSource)
+            let source = current.chemApplication?.kind == .indraw ? normalizeCDXHeader(rawSource) : rawSource
             if automation.supportsNativeOLE(in:current.host), !automation.supportsNativeOLEWrite,
                try automation.office("ole-kind",current.host,[current.document,current.id]) == "ole",
-               current.syncedSourceRevision != sha256(source) {
+               current.syncedSourceRevision != rawRevision {
                 throw ChemOfficeError(L("ole.writeDisabled"))
             }
-            if closing && current.syncedSourceRevision == sha256(source) {
-                if try !closeSavedEditor(path,source:source) {
+            if closing && current.syncedSourceRevision == rawRevision {
+                if try !closeSavedEditor(path,source:rawSource) {
                     current.busy = false; session = current; try writeState()
                     return true
                 }
@@ -347,7 +356,7 @@ class NativeBridge {
             }
             let snapshot = directory.appendingPathComponent("saved-\(UUID().uuidString)").appendingPathExtension(path.pathExtension)
             try source.write(to:snapshot,options:.atomic)
-            try automation.savedSnapshot(snapshot,image)
+            try automation.savedSnapshot(snapshot,image,livePath:path)
             try require(try Data(contentsOf:snapshot) == source,L("native.141"))
             let expected = try Data(contentsOf:image)
             try require(expected.starts(with:[137,80,78,71,13,10,26,10]),L("native.142"))
@@ -377,9 +386,9 @@ class NativeBridge {
             let evidence = try verify(current.document,current.host,current.id,source,expected)
             try JSONSerialization.data(withJSONObject:evidence,options:[.prettyPrinted,.sortedKeys]).write(to:directory.appendingPathComponent("verification.json"))
             try source.write(to:directory.appendingPathComponent(source.starts(with:Data("VjCD0100".utf8)) ? "committed.cdx" : "committed.cdxml"))
-            current.syncedSourceRevision = sha256(source)
+            current.syncedSourceRevision = rawRevision
             if closing {
-                if try !closeSavedEditor(path,source:source) {
+                if try !closeSavedEditor(path,source:rawSource) {
                     current.busy = false; session = current; try writeState()
                     return true
                 }

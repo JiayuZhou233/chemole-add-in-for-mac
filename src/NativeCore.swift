@@ -63,6 +63,38 @@ func validateSource(_ source: Data) throws {
     if source.starts(with: Data("VjCD0100".utf8)) && source.count >= 30 { return }
     try require(try xml(source).rootElement()?.name == "CDXML", L("native.156"))
 }
+func normalizeCDXHeader(_ source: Data) -> Data {
+    guard source.starts(with: Data("VjCD0100".utf8)), source.count >= 28,
+          source[8..<12] == Data([0, 0, 0, 0]) else { return source }
+    var normalized = source
+    normalized.replaceSubrange(8..<12, with: Data([0x04, 0x03, 0x02, 0x01]))
+    return normalized
+}
+func sanitizeInDrawSVG(_ data: Data) throws -> Data {
+    let document = try xml(data)
+    guard let root = document.rootElement(), root.localName == "svg" else { throw ChemOfficeError(L("native.184")) }
+    if root.uri != "http://www.w3.org/2000/svg" {
+        root.addNamespace(XMLNode.namespace(withName: "", stringValue: "http://www.w3.org/2000/svg") as! XMLNode)
+    }
+    let forbidden = Set(["script", "foreignObject", "style", "animate", "set"])
+    for node in try nodes(document, "//*") where forbidden.contains(node.localName ?? "") {
+        node.detach()
+    }
+    let existingViewBox = attribute(root, "viewBox").replacingOccurrences(of: ",", with: " ")
+        .split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
+    if existingViewBox.count != 4 || existingViewBox[2] <= 0 || existingViewBox[3] <= 0 {
+        let w = Double(attribute(root, "width").replacingOccurrences(of: "px", with: "")) ?? 0
+        let h = Double(attribute(root, "height").replacingOccurrences(of: "px", with: "")) ?? 0
+        try require(w > 0 && h > 0, L("native.182"))
+        root.removeAttribute(forName: "viewBox")
+        root.addAttribute(XMLNode.attribute(withName: "viewBox", stringValue: "0 0 \(w) \(h)") as! XMLNode)
+    }
+    let cleaned = document.xmlData(options: [])
+    let reparsed = try xml(cleaned)
+    try validateSVG(reparsed)
+    try require(try hasVectors(reparsed), L("native.189"))
+    return cleaned
+}
 // Clipboard CDX is a document: its drawing defaults and page grid belong to the
 // captured structure, rather than the current ChemDraw application's defaults.
 func unpaginatedPreviewSource(_ source:Data) throws -> Data {

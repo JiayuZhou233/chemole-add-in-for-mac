@@ -56,6 +56,7 @@ protocol ChemistryAutomation: AnyObject {
     func saveDetachedSource(_ path:URL) throws -> Data
     func snapshot(_ path:URL, _ image:URL) throws
     func savedSnapshot(_ source:URL, _ image:URL) throws
+    func savedSnapshot(_ source:URL, _ image:URL, livePath:URL?) throws
     func renderVector(_ source:URL, _ vector:URL) throws
     func close(_ path:URL) throws
     func closeWithoutActivation(_ path:URL) throws
@@ -81,6 +82,7 @@ extension ChemistryAutomation {
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector) }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host) }
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data,host:String) throws -> [String:Any]? { try verifiedOLETransfer(document,id:id,source:source,expected:expected) }
+    func savedSnapshot(_ source:URL, _ image:URL, livePath:URL?) throws { try savedSnapshot(source,image) }
     func preferredApplication() throws -> ChemDrawApplication { try application() }
 }
 class NativeAutomation: ChemistryAutomation {
@@ -437,19 +439,21 @@ class NativeAutomation: ChemistryAutomation {
     var monitor: String { root.appendingPathComponent("build/event-monitor").path }
     init(root:URL) { self.root = root }
     func application() throws -> ChemDrawApplication {
-        if let selected { return selected }
-        guard let found = ChemDrawApplication.installed().first else { throw ChemOfficeError(L("native.123")) }
-        selected = found; return found
+        if let selected, ChemDrawApplication.inspect(URL(fileURLWithPath:selected.path)) == selected { return selected }
+        selected = nil
+        return try preferredApplication()
     }
     func preferredApplication() throws -> ChemDrawApplication {
-        if let selected, ChemDrawApplication.inspect(URL(fileURLWithPath:selected.path)) == selected { return selected }
-        selected = nil; return try application()
+        let preference = EditorPreference.load(work: NativePaths.work(root: root))
+        guard let found = ChemDrawApplication.resolve(preference: preference) else { throw ChemOfficeError(L("native.123")) }
+        selected = found
+        return found
     }
     func useApplication(_ application:ChemDrawApplication) {
         // Recheck persisted session targets as well as fresh discovery. Older
         // sessions may have pinned a Windows integration wrapper by its name.
         selected = ChemDrawApplication.inspect(URL(fileURLWithPath:application.path))
-        if let selected, windowlessPDFSDK(selected) != nil { _ = try? warmPDFRenderer(selected) }
+        if let selected, selected.kind == .chemdraw, windowlessPDFSDK(selected) != nil { _ = try? warmPDFRenderer(selected) }
     }
     func script(_ body:String, _ arguments:[String], timeout:TimeInterval = 45) throws -> String {
         let data = try executeScript("on run argv\n"+body+"\nend run",arguments,timeout:timeout)
@@ -509,6 +513,10 @@ class NativeAutomation: ChemistryAutomation {
     }
     func open(_ path:URL) throws {
         let app = try application()
+        if app.kind == .indraw {
+            try command(monitor,["--open-document",app.path,path.path])
+            return
+        }
         // Restore captured document defaults only for a newly opened editor.
         // Resuming an existing window must keep subsequent unsaved settings.
         let existing = try isOpen(path)
@@ -577,6 +585,7 @@ class NativeAutomation: ChemistryAutomation {
     func isOpen(_ path:URL) throws -> Bool {
         let app = try application()
         if try !isApplicationRunning(app.path) { return false }
+        if app.kind == .indraw { return true }
         return try script("""
         tell application \(appleQuote(app.path))
             repeat with d in documents
@@ -595,6 +604,10 @@ class NativeAutomation: ChemistryAutomation {
     }
     func saveSource(_ path:URL) throws -> Data {
         let app = try application()
+        if app.kind == .indraw {
+            let source = try Data(contentsOf:path); try validateSource(source)
+            return source
+        }
         try focus(path,application:app)
         _ = try script("""
         tell application \(appleQuote(app.path))
@@ -634,8 +647,13 @@ class NativeAutomation: ChemistryAutomation {
         try savedSnapshot(snapshot,image)
     }
     func saveDetachedSource(_ path:URL) throws -> Data {
+        let app = try application()
+        if app.kind == .indraw {
+            let source = try Data(contentsOf:path); try validateSource(source)
+            return source
+        }
         _ = try script("""
-        tell application \(appleQuote(try application().path))
+        tell application \(appleQuote(app.path))
             set targetPath to item 1 of argv
             set matches to {}
             repeat with documentIndex from 1 to (count of documents)
@@ -654,15 +672,75 @@ class NativeAutomation: ChemistryAutomation {
         return source
     }
     func renderVector(_ source:URL, _ vector:URL) throws {
-        try exportVector(source,vector,application:preferredApplication())
+        let app = try preferredApplication()
+        if app.kind == .indraw {
+            if let chemDraw = ChemDrawApplication.installed(kind:.chemdraw).first {
+                try exportVector(source,vector,application:chemDraw)
+                return
+            }
+            try exportInDrawVector(livePath:source,snapshot:source,vector:vector)
+            return
+        }
+        try exportVector(source,vector,application:app)
     }
     func savedSnapshot(_ source:URL, _ image:URL) throws {
+        try savedSnapshot(source,image,livePath:nil)
+    }
+    func savedSnapshot(_ source:URL, _ image:URL, livePath:URL?) throws {
         snapshotPreview = nil
         let vector = image.deletingPathExtension().appendingPathExtension("svg")
-        try exportVector(source,vector,application:application())
+        let app = try application()
+        if app.kind == .indraw {
+            try exportInDrawVector(livePath:livePath ?? source,snapshot:source,vector:vector)
+        } else {
+            try exportVector(source,vector,application:app)
+        }
         let data = try Data(contentsOf:vector), png = try renderPNG(data)
         try png.write(to:image)
         snapshotPreview = (data,png)
+    }
+    private func readInDrawOpenHistorySVG(for livePath:URL, minimumTimeMs:Double) -> Data? {
+        let history = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/InDrawConfig/openHistory.json")
+        guard let data = try? Data(contentsOf:history),
+              let dict = try? JSONSerialization.jsonObject(with:data) as? [String:[String:Any]] else { return nil }
+        let resolved = livePath.resolvingSymlinksInPath().path
+        var candidates = [livePath.path, resolved]
+        if resolved.hasPrefix("/private/") { candidates.append(String(resolved.dropFirst("/private".count))) }
+        else if resolved.hasPrefix("/var/") || resolved.hasPrefix("/tmp/") { candidates.append("/private" + resolved) }
+        for key in candidates {
+            guard let entry = dict[key],
+                  let svg = entry["svg"] as? String, !svg.isEmpty else { continue }
+            let entryTime = (entry["time"] as? NSNumber)?.doubleValue ?? 0
+            if entryTime >= minimumTimeMs {
+                return Data(svg.utf8)
+            }
+        }
+        return nil
+    }
+    private func exportInDrawVector(livePath:URL, snapshot:URL, vector:URL) throws {
+        var info = stat()
+        let mtimeMs: Double
+        if stat(livePath.path, &info) == 0 {
+            mtimeMs = Double(info.st_mtimespec.tv_sec) * 1000.0 + Double(info.st_mtimespec.tv_nsec) / 1_000_000.0 - 5000.0
+        } else {
+            mtimeMs = 0
+        }
+        for attempt in 0..<40 {
+            if let rawSVG = readInDrawOpenHistorySVG(for: livePath, minimumTimeMs: mtimeMs) {
+                let cleaned = try sanitizeInDrawSVG(rawSVG)
+                try cleaned.write(to:vector,options:.atomic)
+                return
+            }
+            if attempt < 39 { Thread.sleep(forTimeInterval:0.05) }
+        }
+        // Fallback: if ChemDraw headless SDK is also installed, render the saved CDX without opening a window.
+        if let chemDraw = ChemDrawApplication.installed(kind:.chemdraw).first,
+           windowlessPDFSDK(chemDraw) != nil || (try? windowlessPDFRenderer(chemDraw)) != nil {
+            try exportVector(snapshot,vector,application:chemDraw)
+            return
+        }
+        throw ChemOfficeError(L("native.pdfExport","InDraw SVG preview was not found in openHistory.json"))
     }
     func exportVector(_ source:URL, _ vector:URL, application:ChemDrawApplication) throws {
         let fullPaper = try windowlessPDFRenderer(application) == nil && windowlessPDFSDK(application) == nil
@@ -797,8 +875,10 @@ class NativeAutomation: ChemistryAutomation {
     }
     func close(_ path:URL) throws { try closeWithoutActivation(path) }
     func closeWithoutActivation(_ path:URL) throws {
+        let app = try application()
+        if app.kind == .indraw { return }
         _ = try script("""
-        tell application \(appleQuote(try application().path))
+        tell application \(appleQuote(app.path))
             repeat with d in documents
                 try
                     if POSIX path of ((file of d) as alias) is (item 1 of argv) then

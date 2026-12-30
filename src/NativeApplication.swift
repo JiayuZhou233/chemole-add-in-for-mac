@@ -27,6 +27,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
     var setupWindow: NSWindow!
     var loginCheckbox: NSButton!
     var loginNote: NSTextField!
+    var editorPopup: NSPopUpButton!
     let loginItem = NativeLoginItem()
     var shutdownTimeout: DispatchWorkItem?
     var helperShutdownTimeout: TimeInterval = 10
@@ -98,7 +99,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         return true
     }
     func applicationDidBecomeActive(_ notification: Notification) {
-        if !preview && !selfTest && loginCheckbox != nil { updateLoginState() }
+        if !preview && !selfTest && loginCheckbox != nil { updateLoginState(); updateEditorSelector() }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { false }
     func buildApplicationMenu() {
@@ -133,7 +134,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         return stack
     }
     func buildMainWindow() {
-        mainWindow = window(appName,width:760,height:340)
+        mainWindow = window(appName,width:760,height:390)
         let stack = contentStack(mainWindow)
         stack.addArrangedSubview(label(appName,size:25,bold:true))
         let intro = label(L("native.024"))
@@ -143,11 +144,42 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             let entry = button(title,action); actions.addArrangedSubview(entry)
         }
         stack.addArrangedSubview(actions); actions.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
+        let editorLabel = label(L("native.016") == "退出" ? "默认结构式编辑器（编辑 CDX）" : "Default editor (for CDX)")
+        editorPopup = NSPopUpButton(frame:.zero,pullsDown:false)
+        editorPopup.target = self; editorPopup.action = #selector(changeEditorPreference)
+        updateEditorSelector()
+        let editorRow = NSStackView(views:[editorLabel,editorPopup])
+        editorRow.orientation = .horizontal; editorRow.alignment = .centerY; editorRow.spacing = 12
+        stack.addArrangedSubview(editorRow)
         loginCheckbox = NSButton(checkboxWithTitle:L("native.029"),target:self,action:#selector(toggleLoginItem))
         stack.addArrangedSubview(loginCheckbox)
         loginNote = label(backgroundRunNote,size:12)
         loginNote.textColor = .secondaryLabelColor
         stack.addArrangedSubview(loginNote); loginNote.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
+    }
+    func updateEditorSelector() {
+        guard editorPopup != nil else { return }
+        let zh = L("native.016") == "退出"
+        let hasCD = !ChemDrawApplication.installed(kind:.chemdraw).isEmpty
+        let hasID = !ChemDrawApplication.installed(kind:.indraw).isEmpty
+        let items: [(EditorPreference, String)] = [
+            (.auto, zh ? "自动（优先 ChemDraw）" : "Auto (Prefer ChemDraw)"),
+            (.chemdraw, hasCD ? "ChemDraw" : (zh ? "ChemDraw（未安装）" : "ChemDraw (Not installed)")),
+            (.indraw, hasID ? "InDraw" : (zh ? "InDraw（未安装）" : "InDraw (Not installed)"))
+        ]
+        editorPopup.removeAllItems()
+        for (pref, title) in items {
+            editorPopup.addItem(withTitle:title)
+            editorPopup.lastItem?.representedObject = pref.rawValue
+        }
+        let current = EditorPreference.load(work:work)
+        if let idx = items.firstIndex(where:{ $0.0 == current }) { editorPopup.selectItem(at:idx) }
+    }
+    @objc func changeEditorPreference() {
+        guard let raw = editorPopup.selectedItem?.representedObject as? String,
+              let pref = EditorPreference(rawValue:raw) else { return }
+        do { try pref.save(work:work) }
+        catch { alert(L("native.048"),error.localizedDescription) }
     }
     func buildSetupWindow() {
         setupWindow = window(L("native.031"),width:840,height:700)
@@ -193,7 +225,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             : "Runs in the background after closing the window. Reopen from Applications or Spotlight to adjust settings or quit."
     }
     @objc func showMain() {
-        if !preview && !selfTest { updateLoginState() }
+        if !preview && !selfTest { updateLoginState(); updateEditorSelector() }
         mainWindow.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
     }
     @objc func showSetup() {
@@ -234,7 +266,10 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         setupStatus.stringValue = "\(message) · v\(version)"
     }
     func runInterfaceSelfTest() {
-        func buttons(_ view:NSView) -> [NSButton] { (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons($0) } }
+        func buttons(_ view:NSView) -> [NSButton] {
+            if view is NSPopUpButton { return [] }
+            return (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons($0) }
+        }
         let expectedMain = [L("native.025"),L("native.027"),L("native.016"),L("native.029")]
         let initiallyBlocked = !finishButton.isEnabled
         for key in OfficeHost.names { setDetail(key,L("native.013"),complete:true) }

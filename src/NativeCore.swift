@@ -58,9 +58,24 @@ func deflateData(_ data: Data) throws -> Data {
     try require(status == Z_OK, L("native.154"))
     output.count = Int(size); return output
 }
+func isInDrawIntSource(_ source: Data) -> Bool {
+    guard !source.isEmpty && source.count <= maxSourceBytes,
+          let raw = String(data: source, encoding: .utf8) else { return false }
+    var text = raw
+    if text.hasPrefix("\u{feff}") { text.removeFirst() }
+    while text.last == "\0" { text.removeLast() }
+    if text.hasPrefix("INDRAW_INT_COMPRESSED\n") || text.hasPrefix("INDRAW_INT_COMPRESSED\r\n") { return true }
+    return text.contains("\"acs\"") || text.contains("InDrawENDTAG")
+}
+func sourceExtension(_ source: Data) -> String {
+    if source.starts(with: Data("VjCD0100".utf8)) { return "cdx" }
+    if isInDrawIntSource(source) { return "int" }
+    return "cdxml"
+}
 func validateSource(_ source: Data) throws {
     try require(!source.isEmpty && source.count <= maxSourceBytes, L("native.155"))
     if source.starts(with: Data("VjCD0100".utf8)) && source.count >= 30 { return }
+    if isInDrawIntSource(source) { return }
     try require(try xml(source).rootElement()?.name == "CDXML", L("native.156"))
 }
 func normalizeCDXHeader(_ source: Data) -> Data {
@@ -82,18 +97,42 @@ func sanitizeInDrawSVG(_ data: Data) throws -> Data {
     }
     let existingViewBox = attribute(root, "viewBox").replacingOccurrences(of: ",", with: " ")
         .split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
-    if existingViewBox.count != 4 || existingViewBox[2] <= 0 || existingViewBox[3] <= 0 {
+    let vbW: Double, vbH: Double
+    if existingViewBox.count == 4 && existingViewBox[2] > 0 && existingViewBox[3] > 0 {
+        vbW = existingViewBox[2]; vbH = existingViewBox[3]
+    } else {
         let w = Double(attribute(root, "width").replacingOccurrences(of: "px", with: "")) ?? 0
         let h = Double(attribute(root, "height").replacingOccurrences(of: "px", with: "")) ?? 0
         try require(w > 0 && h > 0, L("native.182"))
+        vbW = w; vbH = h
         root.removeAttribute(forName: "viewBox")
         root.addAttribute(XMLNode.attribute(withName: "viewBox", stringValue: "0 0 \(w) \(h)") as! XMLNode)
     }
+    // Match PDFVectorWriter's intrinsic scale so Office preserves crisp vector
+    // dimensions without integer-pixel quantization on small structures.
+    let intrinsicWidth = 4096.0
+    let intrinsicHeight = intrinsicWidth * vbH / vbW
+    root.removeAttribute(forName: "width")
+    root.removeAttribute(forName: "height")
+    root.addAttribute(XMLNode.attribute(withName: "width", stringValue: String(intrinsicWidth)) as! XMLNode)
+    root.addAttribute(XMLNode.attribute(withName: "height", stringValue: String(intrinsicHeight)) as! XMLNode)
     let cleaned = document.xmlData(options: [])
     let reparsed = try xml(cleaned)
     try validateSVG(reparsed)
     try require(try hasVectors(reparsed), L("native.189"))
     return cleaned
+}
+func pngFallbackVectorSVG(_ png: Data) throws -> Data {
+    try require(png.starts(with: [137,80,78,71,13,10,26,10]), L("native.142"))
+    guard let bitmap = NSBitmapImageRep(data: png), bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0 else {
+        throw ChemOfficeError(L("native.142"))
+    }
+    let w = Double(bitmap.pixelsWide), h = Double(bitmap.pixelsHigh)
+    let intrinsicWidth = 4096.0, intrinsicHeight = intrinsicWidth * h / w
+    let svg = """
+    <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="\(intrinsicWidth)" height="\(intrinsicHeight)" viewBox="0 0 \(w) \(h)"><rect x="0" y="0" width="\(w)" height="\(h)" fill="none"/><image x="0" y="0" width="\(w)" height="\(h)" xlink:href="data:image/png;base64,\(png.base64EncodedString())"/></svg>
+    """
+    return Data(svg.utf8)
 }
 // Clipboard CDX is a document: its drawing defaults and page grid belong to the
 // captured structure, rather than the current ChemDraw application's defaults.
@@ -286,18 +325,32 @@ struct ChemDrawSourceSettings {
 func encodeSource(_ source: Data, id: String = UUID().uuidString.lowercased()) throws -> String {
     try validateSource(source)
     guard let uuid = UUID(uuidString: id) else { throw ChemOfficeError(L("native.157")) }
-    let prefix = source.starts(with: Data("VjCD0100".utf8)) ? "CFM2:\(uuid.uuidString.lowercased()):cdx" : "CFM1:\(uuid.uuidString.lowercased())"
+    let prefix: String
+    if source.starts(with: Data("VjCD0100".utf8)) {
+        prefix = "CFM2:\(uuid.uuidString.lowercased()):cdx"
+    } else if isInDrawIntSource(source) {
+        prefix = "CFM2:\(uuid.uuidString.lowercased()):int"
+    } else {
+        prefix = "CFM1:\(uuid.uuidString.lowercased())"
+    }
     return "\(prefix):\(sha256(source)):\(try deflateData(source).base64EncodedString())"
 }
 func decodeSource(_ tag: String) throws -> (id: String, source: Data) {
     try require(tag.utf8.count <= maxCarrierBytes, L("native.159"))
     let parts = tag.components(separatedBy: ":")
-    let native = parts.first == "CFM2"
-    try require((parts.count == 4 && parts[0] == "CFM1") || (parts.count == 5 && native && parts[2] == "cdx"), L("native.160"))
+    let isCFM2 = parts.first == "CFM2"
+    let format = isCFM2 && parts.count == 5 ? parts[2] : nil
+    try require((parts.count == 4 && parts[0] == "CFM1") || (isCFM2 && (format == "cdx" || format == "int")), L("native.160"))
     guard let id = UUID(uuidString: parts[1]), let compressed = Data(base64Encoded: parts.last!) else { throw ChemOfficeError(L("native.161")) }
     let source = try inflateData(compressed, limit: maxSourceBytes)
     try validateSource(source)
-    try require(native == source.starts(with: Data("VjCD0100".utf8)), L("native.162"))
+    if format == "cdx" {
+        try require(source.starts(with: Data("VjCD0100".utf8)), L("native.162"))
+    } else if format == "int" {
+        try require(isInDrawIntSource(source), L("native.162"))
+    } else {
+        try require(!source.starts(with: Data("VjCD0100".utf8)) && !isInDrawIntSource(source), L("native.162"))
+    }
     try require(sha256(source) == parts[parts.count - 2], L("native.163"))
     return (id.uuidString.lowercased(), source)
 }

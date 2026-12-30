@@ -147,13 +147,29 @@ class NativeBridge {
         pasteState["busy"] = true
         try writeState(pasteState)
         defer { try? writeState() }
-        let sourcePath = snapshot.appendingPathComponent("source.cdx"), capturedPath = snapshot.appendingPathComponent("carrier.svg")
+        let sourcePath = snapshot.appendingPathComponent("source.cdx")
+        let intPath = snapshot.appendingPathComponent("source.int")
+        let capturedPath = snapshot.appendingPathComponent("carrier.svg")
         let source: Data
         if FileManager.default.fileExists(atPath:sourcePath.path) { source = try Data(contentsOf:sourcePath); try validateSource(source) }
+        else if FileManager.default.fileExists(atPath:intPath.path) { source = try Data(contentsOf:intPath); try validateSource(source) }
         else { source = try decodeSource(readCarrier(Data(contentsOf:capturedPath))).source }
         let id = UUID().uuidString.lowercased(), vectorPath = snapshot.appendingPathComponent("native.svg")
         let vector: Data
         if FileManager.default.fileExists(atPath:capturedPath.path), try hasVectors(xml(Data(contentsOf:capturedPath))) { vector = try Data(contentsOf:capturedPath) }
+        else if isInDrawIntSource(source) {
+            let pdfPath = snapshot.appendingPathComponent("preview.pdf")
+            let pngPath = snapshot.appendingPathComponent("preview.png")
+            if FileManager.default.fileExists(atPath:pdfPath.path),
+               let pdfData = try? Data(contentsOf:pdfPath),
+               let converted = try? pdfVectorSVG(pdfData) {
+                vector = converted
+            } else if FileManager.default.fileExists(atPath:pngPath.path) {
+                vector = try pngFallbackVectorSVG(Data(contentsOf:pngPath))
+            } else {
+                throw ChemOfficeError(L("native.pdfExport","Missing clipboard preview for InDraw structure"))
+            }
+        }
         else {
             let path = snapshot.appendingPathComponent(source.starts(with:Data("VjCD0100".utf8)) ? "render.cdx" : "render.cdxml")
             try source.write(to:path); try automation.renderVector(path,vectorPath); vector = try Data(contentsOf:vectorPath)
@@ -238,11 +254,12 @@ class NativeBridge {
         }
         let decoded = try decodeSource(envelope)
         try require(decoded.id == requestedID,L("native.139"))
-        let app = try automation.preferredApplication()
+        let requiredKind: ChemEditorKind? = isInDrawIntSource(decoded.source) ? .indraw : nil
+        let app = try automation.preferredApplication(requiredKind: requiredKind)
         automation.useApplication(app)
         let directory = work.appendingPathComponent("sessions/"+decoded.id)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-        let ext = decoded.source.starts(with:Data("VjCD0100".utf8)) ? "cdx" : "cdxml"
+        let ext = sourceExtension(decoded.source)
         let path = directory.appendingPathComponent("CFM-\(decoded.id).\(ext)")
         try decoded.source.write(to:path)
         try decoded.source.write(to:directory.appendingPathComponent("original."+ext))
@@ -385,7 +402,7 @@ class NativeBridge {
             current.originalTag = newTag; session = current; try writeState()
             let evidence = try verify(current.document,current.host,current.id,source,expected)
             try JSONSerialization.data(withJSONObject:evidence,options:[.prettyPrinted,.sortedKeys]).write(to:directory.appendingPathComponent("verification.json"))
-            try source.write(to:directory.appendingPathComponent(source.starts(with:Data("VjCD0100".utf8)) ? "committed.cdx" : "committed.cdxml"))
+            try source.write(to:directory.appendingPathComponent("committed." + sourceExtension(source)))
             current.syncedSourceRevision = rawRevision
             if closing {
                 if try !closeSavedEditor(path,source:rawSource,gesture:gesture) {

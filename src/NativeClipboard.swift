@@ -7,6 +7,12 @@ func chemicalClipboard(_ board: NSPasteboard = .general) -> (String, Data, Int)?
         if let data = board.data(forType: NSPasteboard.PasteboardType(name)), data.count <= 8 * 1024 * 1024,
            data.starts(with: Data("VjCD0100".utf8)), board.changeCount == generation { return ("cdx", data, generation) }
     }
+    for name in ["com.integle.indraw.int", "application/vnd.integle.indraw.int"] {
+        if let data = board.data(forType: NSPasteboard.PasteboardType(name)), !data.isEmpty, data.count <= 8 * 1024 * 1024,
+           let text = String(data: data, encoding: .utf8),
+           (text.contains("INDRAW_INT_COMPRESSED") || text.contains("\"acs\"") || text.contains("InDrawENDTAG")),
+           board.changeCount == generation { return ("int", data, generation) }
+    }
     for name in ["com.microsoft.image-svg-xml", "public.svg-image"] {
         guard let data = board.data(forType: NSPasteboard.PasteboardType(name)), data.count <= 48 * 1024 * 1024,
               let svg = String(data: data, encoding: .utf8),
@@ -27,6 +33,20 @@ func captureChemicalClipboard(_ directory: URL, _ item: (String, Data, Int), boa
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     if item.0 == "svg" {
         try item.1.write(to: directory.appendingPathComponent("carrier.svg"))
+    } else if item.0 == "int" {
+        try item.1.write(to: directory.appendingPathComponent("source.int"))
+        for pdfType in ["com.adobe.pdf", "public.pdf", "Apple PDF pasteboard type"] {
+            if let pdf = board.data(forType: NSPasteboard.PasteboardType(pdfType)), pdf.starts(with: Data("%PDF-".utf8)), pdf.count <= 48 * 1024 * 1024 {
+                try pdf.write(to: directory.appendingPathComponent("preview.pdf"))
+                break
+            }
+        }
+        for pngType in ["public.png", "Apple PNG pasteboard type"] {
+            if let png = board.data(forType: NSPasteboard.PasteboardType(pngType)), png.starts(with: Data([137,80,78,71,13,10,26,10])), png.count <= 48 * 1024 * 1024 {
+                try png.write(to: directory.appendingPathComponent("preview.png"))
+                break
+            }
+        }
     } else {
         // Capture only immutable chemistry on the event tap. NativeBridge exports
         // the vector preview later, away from the input callback.

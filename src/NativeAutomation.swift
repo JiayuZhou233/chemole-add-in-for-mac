@@ -48,6 +48,7 @@ protocol ChemistryAutomation: AnyObject {
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data,host:String) throws -> [String:Any]?
     func application() throws -> ChemDrawApplication
     func preferredApplication() throws -> ChemDrawApplication
+    func preferredApplication(requiredKind: ChemEditorKind?) throws -> ChemDrawApplication
     func useApplication(_ application: ChemDrawApplication)
     func office(_ action:String, _ host:String, _ arguments:[String]) throws -> String
     func open(_ path:URL) throws
@@ -86,6 +87,7 @@ extension ChemistryAutomation {
     func savedSnapshot(_ source:URL, _ image:URL, livePath:URL?) throws { try savedSnapshot(source,image) }
     func close(_ path:URL, gesture:String) throws { try close(path) }
     func preferredApplication() throws -> ChemDrawApplication { try application() }
+    func preferredApplication(requiredKind: ChemEditorKind?) throws -> ChemDrawApplication { try preferredApplication() }
 }
 class NativeAutomation: ChemistryAutomation {
     var supportsNativeOLE: Bool { true }
@@ -446,8 +448,16 @@ class NativeAutomation: ChemistryAutomation {
         return try preferredApplication()
     }
     func preferredApplication() throws -> ChemDrawApplication {
+        try preferredApplication(requiredKind: nil)
+    }
+    func preferredApplication(requiredKind: ChemEditorKind?) throws -> ChemDrawApplication {
         let preference = EditorPreference.load(work: NativePaths.work(root: root))
-        guard let found = ChemDrawApplication.resolve(preference: preference) else { throw ChemOfficeError(L("native.123")) }
+        guard let found = ChemDrawApplication.resolve(preference: preference, requiredKind: requiredKind) else {
+            if requiredKind == .indraw {
+                throw ChemOfficeError(L("native.016") == "退出" ? "需要安装 InDraw 才能编辑此 .int 结构式。" : "InDraw is required to edit this .int structure.")
+            }
+            throw ChemOfficeError(L("native.123"))
+        }
         selected = found
         return found
     }

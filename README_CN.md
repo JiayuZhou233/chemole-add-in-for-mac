@@ -53,14 +53,65 @@
 
 > **图例**：**🟢 双击可编辑**（最优：Office 内直接双击跳转编辑并自动回写）｜**🟡 复制可编辑**（次优：无法双击，但手动复制到对应软件可保留完整结构编辑）｜**❌ 不可编辑**（双击与直接复制均无法还原结构信息）｜**/**（输入端已不可编辑，无对应编辑后输出）
 
-| 文档来源 | 输入端：无插件<br>*(Mac Office + InDraw)* | 输入端：**ChemOLE 插件**<br>*(Mac Office + InDraw)* | 输出端：无插件<br>*(→ Win + ChemDraw 无插件)* | 输出端：**ChemOLE 插件**<br>*(→ Win + ChemDraw 无插件)* |
-| :--- | :---: | :---: | :---: | :---: |
-| **1. Win ChemDraw（无插件）**<br>*(32/64 位标准 `.cdx` OLE)* | ❌ 不可编辑 | **🟢 双击可编辑** | / | **🟢 双击可编辑**<br>*(保持标准 `.cdx` OLE，自然尺寸不缩小)* |
-| **2. Win InDraw（兼容模式，无插件）**<br>*(标准 `.cdx` OLE)* | ❌ 不可编辑 | **🟢 双击可编辑** | / | **🟢 双击可编辑**<br>*(保持标准 `.cdx` OLE)* |
-| **3. Mac ChemDraw（无插件）**<br>*(旧版 Mac PDF，嵌 `CDXML`)* | 🟡 复制可编辑 | **🟢 双击可编辑** | ❌ 不可编辑 | ❌ 不可编辑<br>*(回写为载体 SVG；若本机同时安装了 ChemDraw，或按来源 6 方式，均可转为 🟢 双击可编辑)* |
-| **4. Mac InDraw（无插件）**<br>*(旧版 Mac PDF，嵌 `.int`)* | 🟡 复制可编辑 | **🟢 双击可编辑** | ❌ 不可编辑 | ❌ 不可编辑<br>*(升级为 `.int` OLE；可按来源 6 方式转为 🟢 双击可编辑)* |
-| **5. Mac InDraw（含插件，日常快捷）**<br>*(直接 `⌘C → Office ⌘V`，`.int` OLE)* | ❌ 不可编辑 | **🟢 双击可编辑** | / | ❌ 不可编辑<br>*(写为 `.int` OLE；可按来源 6 方式转为 🟢 双击可编辑)* |
-| **6. Mac InDraw（含插件，跨平台兼容）**<br>*(另存 `.cdx` → 访达 `⌘C → Office ⌘V`，`.cdx` OLE)* | ❌ 不可编辑 | **🟢 双击可编辑** | / | **🟢 双击可编辑**<br>*(写为标准 `.cdx` OLE，自然尺寸不缩小)* |
+<table>
+  <thead>
+    <tr>
+      <th rowspan="2" align="left">文档来源</th>
+      <th colspan="2" align="center">能否编辑<br><em>(Mac Office + InDraw)</em></th>
+      <th colspan="2" align="center">保存编辑结果后 → Win + ChemDraw</th>
+    </tr>
+    <tr>
+      <th align="center">无插件</th>
+      <th align="center">安装 ChemOLE 插件</th>
+      <th align="center">无插件</th>
+      <th align="center">安装 ChemOLE 插件</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>1. Win ChemDraw（无插件）</strong><br><em>(32/64 位标准 <code>.cdx</code> OLE)</em></td>
+      <td align="center">❌ 不可编辑</td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center">/</td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE，自然尺寸不缩小)</em></td>
+    </tr>
+    <tr>
+      <td><strong>2. Win InDraw（兼容模式，无插件）</strong><br><em>(标准 <code>.cdx</code> OLE)</em></td>
+      <td align="center">❌ 不可编辑</td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center">/</td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE)</em></td>
+    </tr>
+    <tr>
+      <td><strong>3. Mac ChemDraw（无插件）</strong><br><em>(旧版 Mac PDF，嵌 <code>CDXML</code>)</em></td>
+      <td align="center">🟡 复制可编辑</td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center">❌ 不可编辑</td>
+      <td align="center">❌ 不可编辑<br><em>(回写为载体 SVG；若本机同时安装了 ChemDraw，或按来源 6 方式，均可转为 🟢 双击可编辑)</em></td>
+    </tr>
+    <tr>
+      <td><strong>4. Mac InDraw（无插件）</strong><br><em>(旧版 Mac PDF，嵌 <code>.int</code>)</em></td>
+      <td align="center">🟡 复制可编辑</td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center">❌ 不可编辑</td>
+      <td align="center">❌ 不可编辑<br><em>(升级为 <code>.int</code> OLE；可按来源 6 方式转为 🟢 双击可编辑)</em></td>
+    </tr>
+    <tr>
+      <td><strong>5. Mac InDraw（含插件，日常快捷）</strong><br><em>(直接 <code>⌘C → Office ⌘V</code>，<code>.int</code> OLE)</em></td>
+      <td align="center">❌ 不可编辑</td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center">/</td>
+      <td align="center">❌ 不可编辑<br><em>(写为 <code>.int</code> OLE；可按来源 6 方式转为 🟢 双击可编辑)</em></td>
+    </tr>
+    <tr>
+      <td><strong>6. Mac InDraw（含插件，跨平台兼容）</strong><br><em>(另存 <code>.cdx</code> → 访达 <code>⌘C → Office ⌘V</code>，<code>.cdx</code> OLE)</em></td>
+      <td align="center">❌ 不可编辑</td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center">/</td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(写为标准 <code>.cdx</code> OLE，自然尺寸不缩小)</em></td>
+    </tr>
+  </tbody>
+</table>
 
 > **说明**：
 > - **纯 InDraw 环境提示**：通过来源 6 从访达粘贴外部 `.cdx` 文件时，若本机未安装 ChemDraw，需先在 InDraw 中打开并保存一次该 `.cdx` 文件以生成 SVG 预览缓存。

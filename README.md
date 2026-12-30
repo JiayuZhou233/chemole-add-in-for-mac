@@ -54,6 +54,82 @@ English | [简体中文](README_CN.md)
 
 > **Legend**: **🟢 Double-click editable** (Best: double-click inside Office to edit and auto-sync back) · **🟡 Copy-to-editor editable** (Fallback: no double-click, but manual copy-paste into the editor preserves full chemical structure) · **❌ Not editable** (Neither double-click nor direct copy recovers structure data) · **/** (Not editable locally, so no edited output applies)
 
+### Local Environment: Mac + ChemDraw
+
+The table below is for users running **Mac + MS Office + ChemDraw** (without InDraw installed), comparing local editing before and after installing ChemOLE Add-in and compatibility when sending saved files to **Win + ChemDraw (no add-in)**:
+
+<table>
+  <thead>
+    <tr>
+      <th rowspan="2" align="left">Document Source</th>
+      <th colspan="2" align="center">Editable<br><em>(Mac, MS Office + ChemDraw)</em></th>
+      <th colspan="2" align="center">Editable<br><em>(After Local Edit → Win, MS Office + ChemDraw)</em></th>
+    </tr>
+    <tr>
+      <th align="center">No Add-in</th>
+      <th align="center">Local ChemOLE Add-in</th>
+      <th align="center">No Add-in</th>
+      <th align="center">Local ChemOLE Add-in</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>1. Win ChemDraw (no add-in)</strong><br><em>(32/64-bit standard <code>.cdx</code> OLE)</em></td>
+      <td align="center">❌ Not editable</td>
+      <td align="center"><strong>🟢 Double-click editable</strong></td>
+      <td align="center">/</td>
+      <td align="center"><strong>🟢 Double-click editable</strong><br><em>(Standard <code>.cdx</code> OLE, natural scale preserved)</em></td>
+    </tr>
+    <tr>
+      <td><strong>2. Win InDraw (ChemDraw-compatible mode, no add-in)</strong><br><em>(Standard <code>.cdx</code> OLE)</em></td>
+      <td align="center">❌ Not editable</td>
+      <td align="center"><strong>🟢 Double-click editable</strong></td>
+      <td align="center">/</td>
+      <td align="center"><strong>🟢 Double-click editable</strong><br><em>(Standard <code>.cdx</code> OLE)</em></td>
+    </tr>
+    <tr>
+      <td><strong>3. Mac ChemDraw (no add-in)</strong><br><em>(Legacy Mac PDF with embedded <code>CDXML</code>)</em></td>
+      <td align="center">🟡 Copy-to-editor editable</td>
+      <td align="center"><strong>🟢 Double-click editable</strong></td>
+      <td align="center">❌ Not editable</td>
+      <td align="center"><strong>🟢 Double-click editable</strong><br><em>(Automatically converted via local ChemDraw SDK and upgraded in-place to standard <code>.cdx</code> OLE)</em></td>
+    </tr>
+    <tr>
+      <td><strong>4. Mac InDraw (no add-in)</strong><br><em>(Legacy Mac PDF with embedded <code>.int</code>)</em></td>
+      <td align="center">❌ Not editable</td>
+      <td align="center">❌ Not editable<br><em>(Editing <code>.int</code> requires InDraw installed locally)</em></td>
+      <td align="center">/</td>
+      <td align="center">/</td>
+    </tr>
+    <tr>
+      <td><strong>5. Mac ChemDraw (with add-in)</strong><br><em>(Direct <code>⌘C → Office ⌘V</code>, standard <code>.cdx</code> OLE)</em></td>
+      <td align="center">❌ Not editable</td>
+      <td align="center"><strong>🟢 Double-click editable</strong></td>
+      <td align="center">/</td>
+      <td align="center"><strong>🟢 Double-click editable</strong><br><em>(Standard <code>.cdx</code> OLE, natural scale preserved)</em></td>
+    </tr>
+    <tr>
+      <td><strong>6. Mac InDraw (with add-in)</strong><br><em>(Direct <code>⌘C → Office ⌘V</code>, <code>.int</code> OLE)</em></td>
+      <td align="center">❌ Not editable</td>
+      <td align="center">❌ Not editable<br><em>(Editing <code>.int</code> requires InDraw installed locally)</em></td>
+      <td align="center">/</td>
+      <td align="center">/</td>
+    </tr>
+    <tr>
+      <td><strong>7. Saved <code>.cdx</code> file from any editor (with add-in, cross-platform)</strong><br><em>(Finder <code>⌘C → Office ⌘V</code>, standard <code>.cdx</code> OLE)</em></td>
+      <td align="center">❌ Not editable</td>
+      <td align="center"><strong>🟢 Double-click editable</strong></td>
+      <td align="center">/</td>
+      <td align="center"><strong>🟢 Double-click editable</strong><br><em>(Standard <code>.cdx</code> OLE, natural scale preserved)</em></td>
+    </tr>
+  </tbody>
+</table>
+
+> **Notes**:
+> - **Recommended workflow**: On Mac + ChemDraw, **Source 5 (`⌘C → Office ⌘V`)** already writes standard `.cdx` OLE directly with no file-saving step; pasting any external `.cdx` file from Finder (Source 7) is also rendered headlessly via local ChemDraw without extra preparation.
+> - **Older ChemDraw versions**: Automatic `CDXML → .cdx` in-place OLE upgrade for Source 3 relies on the ChemDraw 25/26 SDK; earlier ChemDraw versions fall back to carrier SVG (still double-click editable on Mac), and can be converted to standard `.cdx` OLE by saving as `.cdx` and inserting via Source 7.
+> - **Dual-editor setup**: When both ChemDraw and InDraw are installed locally, `.int` structures in Sources 4 and 6 are automatically routed to InDraw for **🟢 Double-click editing**.
+
 ### Local Environment: Mac + InDraw
 
 The table below is for users running **Mac + MS Office + InDraw**, comparing local editing before and after installing ChemOLE Add-in and compatibility when sending saved files to **Win + ChemDraw (no add-in)**:

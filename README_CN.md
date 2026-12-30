@@ -6,7 +6,7 @@
 
 **面向 macOS 版 Microsoft Word、PowerPoint 和 Excel 的双引擎（ChemDraw + InDraw）原生化学结构 OLE 桥接插件。**
 
-[下载最新版](https://github.com/JiayuZhou233/chemdraw-indraw-add-in-for-mac/releases/latest) · [反馈问题](https://github.com/JiayuZhou233/chemdraw-indraw-add-in-for-mac/issues/new) · [上游原项目](https://github.com/BoeingART/chemdraw-add-in-for-mac)
+[下载最新版](https://github.com/JiayuZhou233/chemole-add-in-for-mac/releases/latest) · [反馈问题](https://github.com/JiayuZhou233/chemole-add-in-for-mac/issues/new) · [上游原项目](https://github.com/BoeingART/chemdraw-add-in-for-mac)
 
 </div>
 
@@ -59,7 +59,7 @@
 
 ## 安装与首次授权
 
-1. 前往 [Releases 发布页](https://github.com/JiayuZhou233/chemdraw-indraw-add-in-for-mac/releases/latest) 下载 `ChemOLE-Add-in-for-Mac-*-universal.dmg`。
+1. 前往 [Releases 发布页](https://github.com/JiayuZhou233/chemole-add-in-for-mac/releases/latest) 下载 `ChemOLE-Add-in-for-Mac-*-universal.dmg`。
 2. 打开镜像，将 **ChemOLE Add-in for Mac.app** 拖入 **Applications（应用程序）** 文件夹。
    - 若此前安装过原版 `ChemDraw Add-in for Mac.app`，请先退出并移除旧版，以免两个应用同时抢占事件监听与本地端口（`17524`）。
    - 本二次开发版采用本地 ad-hoc 签名（无付费 Apple Developer ID），首次打开若遇到 macOS 拦截，请右键应用选择“**打开**”，或在“**系统设置 → 隐私与安全性**”中允许运行。

@@ -6,7 +6,7 @@ English | [简体中文](README_CN.md)
 
 **Dual-engine (ChemDraw + InDraw) native OLE bridge for Microsoft Word, PowerPoint, and Excel on macOS.**
 
-[Download latest release](https://github.com/JiayuZhou233/chemdraw-indraw-add-in-for-mac/releases/latest) · [Report an issue](https://github.com/JiayuZhou233/chemdraw-indraw-add-in-for-mac/issues/new) · [Upstream project](https://github.com/BoeingART/chemdraw-add-in-for-mac)
+[Download latest release](https://github.com/JiayuZhou233/chemole-add-in-for-mac/releases/latest) · [Report an issue](https://github.com/JiayuZhou233/chemole-add-in-for-mac/issues/new) · [Upstream project](https://github.com/BoeingART/chemdraw-add-in-for-mac)
 
 </div>
 
@@ -60,7 +60,7 @@ English | [简体中文](README_CN.md)
 
 ## Installation
 
-1. Download `ChemOLE-Add-in-for-Mac-*-universal.dmg` from the [Releases](https://github.com/JiayuZhou233/chemdraw-indraw-add-in-for-mac/releases/latest) page.
+1. Download `ChemOLE-Add-in-for-Mac-*-universal.dmg` from the [Releases](https://github.com/JiayuZhou233/chemole-add-in-for-mac/releases/latest) page.
 2. Open the DMG and drag **ChemOLE Add-in for Mac.app** into **Applications**.
    - If you previously installed upstream `ChemDraw Add-in for Mac.app`, quit and remove it first so both apps do not compete for the same event tap and local port (`17524`).
    - Because fork releases are locally ad-hoc signed (without a paid Apple Developer ID), on first launch macOS Gatekeeper may ask for confirmation: right-click the app → **Open** (or allow it under **System Settings → Privacy & Security**).

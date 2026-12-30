@@ -50,6 +50,26 @@ English | [简体中文](README_CN.md)
 
 ---
 
+## Compatibility Matrix (macOS + MS Office + InDraw)
+
+> **Legend**: **🟢 Double-click editable** (Best: double-click inside Office to edit and auto-sync back) · **🟡 Copy-to-editor editable** (Fallback: no double-click, but manual copy-paste into the editor preserves full chemical structure) · **❌ Not editable** (Neither double-click nor direct copy recovers structure data) · **/** (Not editable on input, so no edited output applies)
+
+| Document Source | Input: No Add-in<br>*(Mac Office + InDraw)* | Input: **ChemOLE Add-in**<br>*(Mac Office + InDraw)* | Output: No Add-in<br>*(→ Win + ChemDraw, no add-in)* | Output: **ChemOLE Add-in**<br>*(→ Win + ChemDraw, no add-in)* |
+| :--- | :---: | :---: | :---: | :---: |
+| **1. Win ChemDraw (no add-in)**<br>*(32/64-bit standard `.cdx` OLE)* | ❌ Not editable | **🟢 Double-click editable** | / | **🟢 Double-click editable**<br>*(Standard `.cdx` OLE, natural scale preserved)* |
+| **2. Win InDraw (ChemDraw-compatible mode, no add-in)**<br>*(Standard `.cdx` OLE)* | ❌ Not editable | **🟢 Double-click editable** | / | **🟢 Double-click editable**<br>*(Standard `.cdx` OLE)* |
+| **3. Mac ChemDraw (no add-in)**<br>*(Legacy Mac PDF with embedded CDX / CDXML)* | 🟡 Copy-to-editor editable | **🟢 Double-click editable** | ❌ Not editable | **🟢 Double-click editable** *(binary CDX)*<br>❌ Not editable *(CDXML without local ChemDraw)* |
+| **4. Mac InDraw (no add-in)**<br>*(Legacy Mac PDF with embedded `.int`)* | 🟡 Copy-to-editor editable | **🟢 Double-click editable** | ❌ Not editable | ❌ Not editable<br>*(Upgraded to `.int` OLE; use Source 6 workflow for 🟢)* |
+| **5. Mac InDraw (with add-in, quick paste)**<br>*(Direct `⌘C → Office ⌘V`, `.int` OLE)* | ❌ Not editable | **🟢 Double-click editable** | / | ❌ Not editable<br>*(Saved as `.int` OLE; use Source 6 workflow for 🟢)* |
+| **6. Mac InDraw (with add-in, cross-platform)**<br>*(Save `.cdx` → Finder `⌘C → Office ⌘V`, `.cdx` OLE)* | ❌ Not editable | **🟢 Double-click editable** | / | **🟢 Double-click editable**<br>*(Standard `.cdx` OLE, natural scale preserved)* |
+
+> **Notes**:
+> - **InDraw-only environments**: When pasting an external `.cdx` file from Finder via Source 6 on a Mac without ChemDraw installed, open and save that `.cdx` file once in InDraw first so its SVG preview cache is populated.
+> - **Recommended workflow**: For personal Mac use or collaborating with InDraw users, **Source 5 (`⌘C → ⌘V`)** is the fastest path; when sharing with Windows users who only have ChemDraw installed, use **Source 6 (Save as `.cdx` → Finder `⌘C → ⌘V`)** or edit existing `.cdx` documents to ensure native double-click editing on Win + ChemDraw.
+> - **For Mac + ChemDraw users**: With **Mac + ChemDraw and ChemOLE Add-in installed**, both **Add-in Input** and **Add-in Output (→ Win + ChemDraw, no add-in)** are **🟢 Double-click editable** across **Sources 1, 2, 3, and 6** (including legacy Mac ChemDraw PDFs containing `CDXML`); direct `⌘C → Office ⌘V` from ChemDraw also writes standard `.cdx` OLE by default (natively **🟢 Double-click editable** on Win + ChemDraw).
+
+---
+
 ## Requirements
 
 - **macOS 12 or later** (Apple Silicon & Intel universal binary)

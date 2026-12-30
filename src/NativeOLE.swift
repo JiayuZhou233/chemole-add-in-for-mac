@@ -227,50 +227,83 @@ enum ChemDrawOLE {
         }
         throw ChemOfficeError(L("ole.cdx"))
     }
-    private static func minimalEMF(widthPx:Int, heightPx:Int, widthMM:Int, heightMM:Int) -> Data {
-        // Minimal valid 108-byte Windows EMF (88-byte EMR_HEADER + 20-byte EMR_EOF).
-        let w = max(1, widthPx), h = max(1, heightPx)
-        let mmW = max(1, widthMM), mmH = max(1, heightMM)
+    private static func bitmapEMF(preview:Data, width:Int = 640) throws -> (emf:Data, hmW:Int, hmH:Int) {
+        // Real 300-DPI Windows EMF (EMR_HEADER + EMR_STRETCHDIBITS + EMR_EOF)
+        // so Windows InDraw (InDrawPlugin.exe) returns a crisp visible preview
+        // to Windows PowerPoint/Word instead of a blank frame.
+        let bitmap = try renderImage(preview, width: width)
+        let w = max(1, bitmap.pixelsWide), h = max(1, bitmap.pixelsHigh)
+        let hmW = max(100, Int((Double(w) * 2540.0 / 300.0).rounded()))
+        let hmH = max(100, Int((Double(h) * 2540.0 / 300.0).rounded()))
+        let stride = (w * 3 + 3) / 4 * 4
+        guard let rgba = bitmap.bitmapData else { throw ChemOfficeError(L("native.196")) }
+        var pixels = Data(count: stride * h)
+        pixels.withUnsafeMutableBytes { (destination: UnsafeMutableRawBufferPointer) in
+            let bytes = destination.bindMemory(to: UInt8.self)
+            for y in 0..<h {
+                let srcRow = rgba.advanced(by: (h - 1 - y) * bitmap.bytesPerRow)
+                for x in 0..<w {
+                    let offset = y * stride + x * 3
+                    bytes[offset] = srcRow[x * 4 + 2]
+                    bytes[offset + 1] = srcRow[x * 4 + 1]
+                    bytes[offset + 2] = srcRow[x * 4]
+                }
+            }
+        }
+        var bmi = Data()
+        for v in [40, w, h] { bmi.appendLE(v) }
+        bmi.appendLE(1, count: 2); bmi.appendLE(24, count: 2)
+        for v in [0, pixels.count, 11811, 11811, 0, 0] { bmi.appendLE(v) }
+
+        let stretchSize = 80 + bmi.count + pixels.count
+        var stretch = Data()
+        stretch.appendLE(81)          // EMR_STRETCHDIBITS
+        stretch.appendLE(stretchSize) // nSize
+        for v in [0, 0, w - 1, h - 1] { stretch.appendLE(v) } // rclBounds
+        for v in [0, 0, 0, 0, w, h] { stretch.appendLE(v) }   // xDest, yDest, xSrc, ySrc, cxSrc, cySrc
+        stretch.appendLE(80)          // offBmiSrc
+        stretch.appendLE(bmi.count)   // cbBmiSrc (40)
+        stretch.appendLE(80 + bmi.count) // offBitsSrc (120)
+        stretch.appendLE(pixels.count)   // cbBitsSrc
+        stretch.appendLE(0)           // iUsageSrc (DIB_RGB_COLORS)
+        stretch.appendLE(0x00CC0020)  // dwRop (SRCCOPY)
+        stretch.appendLE(w)           // cxDest
+        stretch.appendLE(h)           // cyDest
+        stretch.append(bmi)
+        stretch.append(pixels)
+
+        let totalSize = 88 + stretchSize + 20
         var emf = Data()
-        emf.appendLE(1)          // EMR_HEADER
-        emf.appendLE(88)         // nSize
-        // rclBounds (left, top, right, bottom)
-        for v in [0, 0, w, h] { emf.appendLE(v) }
-        // rclFrame in 0.01mm (HIMETRIC)
-        for v in [0, 0, mmW, mmH] { emf.appendLE(v) }
-        emf.appendLE(0x464D4520) // " EMF" signature
-        emf.appendLE(0x00010000) // version
-        emf.appendLE(108)        // total bytes
-        emf.appendLE(2)          // records (HEADER + EOF)
-        emf.appendLE(1, count:2) // handles
-        emf.appendLE(0, count:2) // reserved
-        emf.appendLE(0)          // nDescription
-        emf.appendLE(0)          // offDescription
-        emf.appendLE(0)          // nPalEntries
-        // szlDevice (px) and szlMillimeters (mm)
-        for v in [1920, 1080, 508, 286] { emf.appendLE(v) }
+        emf.appendLE(1)               // EMR_HEADER
+        emf.appendLE(88)              // nSize
+        for v in [0, 0, w - 1, h - 1] { emf.appendLE(v) } // rclBounds
+        for v in [0, 0, hmW, hmH] { emf.appendLE(v) }     // rclFrame (0.01mm)
+        emf.appendLE(0x464D4520)      // " EMF"
+        emf.appendLE(0x00010000)      // nVersion
+        emf.appendLE(totalSize)       // nBytes
+        emf.appendLE(3)               // nRecords (HEADER + STRETCHDIBITS + EOF)
+        emf.appendLE(1, count: 2)     // nHandles
+        emf.appendLE(0, count: 2)     // sReserved
+        for v in [0, 0, 0] { emf.appendLE(v) } // nDescription, offDescription, nPalEntries
+        // szlDevice (3000x3000 px) / szlMillimeters (254x254 mm) = exact 300 DPI
+        for v in [3000, 3000, 254, 254] { emf.appendLE(v) }
+        emf.append(stretch)
         // EMR_EOF (20 bytes)
-        emf.appendLE(14)         // EMR_EOF
-        emf.appendLE(20)         // nSize
-        emf.appendLE(0)          // nPalEntries
-        emf.appendLE(16)         // offPalEntries
-        emf.appendLE(20)         // nSizeLast
-        return emf
+        for v in [14, 20, 0, 16, 20] { emf.appendLE(v) }
+        return (emf, hmW, hmH)
     }
     static func createInDrawOLE(source:Data, preview:Data, original:Data? = nil) throws -> Data {
         try validateSource(source)
         try require(isInDrawIntSource(source), L("ole.cdx"))
-        let bitmap = try renderImage(preview)
-        let hmW = max(100, Int((Double(bitmap.pixelsWide) * 2540.0 / 300.0).rounded()))
-        let hmH = max(100, Int((Double(bitmap.pixelsHigh) * 2540.0 / 300.0).rounded()))
-        let emf = minimalEMF(widthPx: bitmap.pixelsWide, heightPx: bitmap.pixelsHigh, widthMM: hmW, heightMM: hmH)
+        let rendered = try bitmapEMF(preview: preview)
+        let emf = rendered.emf, hmW = rendered.hmW, hmH = rendered.hmH
         var contents = Data()
         // Chunk 0: empty CDX slot (prevents stale geometry when editing .int)
         contents.appendLE(0)
         // Chunk 1: .int payload (compressed or plain text)
         contents.appendLE(source.count)
         contents.append(source)
-        // Chunk 2: valid minimal EMF placeholder (OOXML uses media/chemdraw.png + .svg)
+        // Chunk 2: real 300-DPI bitmap EMF for Windows OLE presentation
         contents.appendLE(emf.count)
         contents.append(emf)
         // 12-byte InDraw footer: flags (0x0e00 = 3584) + HIMETRIC width/height

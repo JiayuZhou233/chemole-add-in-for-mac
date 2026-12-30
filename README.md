@@ -62,14 +62,14 @@ The table below is for users running **Mac + MS Office + InDraw**, comparing loc
   <thead>
     <tr>
       <th rowspan="2" align="left">Document Source</th>
-      <th colspan="2" align="center">Editable Locally<br><em>(Mac Office + InDraw)</em></th>
-      <th colspan="2" align="center">After Saving Edits → Win + ChemDraw</th>
+      <th colspan="2" align="center">Editable<br><em>(Mac, MS Office + InDraw)</em></th>
+      <th colspan="2" align="center">Editable<br><em>(After Local Edit → Win, MS Office + ChemDraw)</em></th>
     </tr>
     <tr>
       <th align="center">No Add-in</th>
-      <th align="center">With ChemOLE Add-in</th>
+      <th align="center">Local ChemOLE Add-in</th>
       <th align="center">No Add-in</th>
-      <th align="center">With ChemOLE Add-in</th>
+      <th align="center">Local ChemOLE Add-in</th>
     </tr>
   </thead>
   <tbody>
@@ -109,7 +109,7 @@ The table below is for users running **Mac + MS Office + InDraw**, comparing loc
       <td align="center"><strong>🟢 Double-click editable</strong><br><em>(Standard <code>.cdx</code> OLE, natural scale preserved)</em></td>
     </tr>
     <tr>
-      <td><strong>6. Mac InDraw (with add-in, quick paste)</strong><br><em>(Direct <code>⌘C → Office ⌘V</code>, <code>.int</code> OLE)</em></td>
+      <td><strong>6. Mac InDraw (with add-in)</strong><br><em>(Direct <code>⌘C → Office ⌘V</code>, <code>.int</code> OLE)</em></td>
       <td align="center">❌ Not editable</td>
       <td align="center"><strong>🟢 Double-click editable</strong></td>
       <td align="center">/</td>

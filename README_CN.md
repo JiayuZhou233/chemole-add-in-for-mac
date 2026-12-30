@@ -61,14 +61,14 @@
   <thead>
     <tr>
       <th rowspan="2" align="left">文档来源</th>
-      <th colspan="2" align="center">能否编辑<br><em>(Mac Office + InDraw)</em></th>
-      <th colspan="2" align="center">保存编辑结果后 → Win + ChemDraw</th>
+      <th colspan="2" align="center">能否编辑<br><em>(Mac, MS Office + InDraw)</em></th>
+      <th colspan="2" align="center">能否编辑<br><em>(本地编辑后传输至 Win, MS Office + ChemDraw)</em></th>
     </tr>
     <tr>
       <th align="center">无插件</th>
-      <th align="center">安装 ChemOLE 插件</th>
+      <th align="center">本地安装 ChemOLE 插件</th>
       <th align="center">无插件</th>
-      <th align="center">安装 ChemOLE 插件</th>
+      <th align="center">本地安装 ChemOLE 插件</th>
     </tr>
   </thead>
   <tbody>
@@ -108,7 +108,7 @@
       <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE，自然尺寸不缩小)</em></td>
     </tr>
     <tr>
-      <td><strong>6. Mac InDraw（含插件，日常快捷）</strong><br><em>(直接 <code>⌘C → Office ⌘V</code>，<code>.int</code> OLE)</em></td>
+      <td><strong>6. Mac InDraw（含插件）</strong><br><em>(直接 <code>⌘C → Office ⌘V</code>，<code>.int</code> OLE)</em></td>
       <td align="center">❌ 不可编辑</td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">/</td>

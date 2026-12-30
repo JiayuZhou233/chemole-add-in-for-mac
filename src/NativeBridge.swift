@@ -275,8 +275,8 @@ class NativeBridge {
         editingOpen = true
         record("opened",["host":host,"document":document,"drawing_id":decoded.id,"entry":rawOLE ? "native-ole" : "managed","source_bytes":decoded.source.count,"chem_version":app.version,"chem_path":app.path])
     }
-    func finish(_ gesture:String) throws {
-        while try synchronize(gesture,closing:true,savedSource:nil) { /* Flush a newer native save made during export. */ }
+    func finish(_ gesture:String, skipSave:Bool = false) throws {
+        while try synchronize(gesture,closing:true,savedSource:nil,skipSave:skipSave) { /* Flush a newer native save made during export. */ }
     }
     @discardableResult func reconcileDocumentLifecycle(confirmImmediately:Bool = false) throws -> Bool {
         guard var current = session, !current.busy else { missingDocumentSession = nil; return false }
@@ -339,7 +339,7 @@ class NativeBridge {
         // A native save and close may have completed during this export.
         return try Data(contentsOf:path) == source
     }
-    @discardableResult private func synchronize(_ gesture:String,closing:Bool,savedSource:Data?) throws -> Bool {
+    @discardableResult private func synchronize(_ gesture:String,closing:Bool,savedSource:Data?,skipSave:Bool = false) throws -> Bool {
         if try reconcileDocumentLifecycle(confirmImmediately:true) { return false }
         guard var current = session else { return false }
         if current.syncedSourceRevision == nil { current.syncedSourceRevision = try sha256(decodeSource(current.originalTag).source) }
@@ -350,25 +350,44 @@ class NativeBridge {
             if let app = current.chemApplication { automation.useApplication(app) }
             let rawSource: Data
             if let savedSource { rawSource = savedSource }
+            else if skipSave { rawSource = try Data(contentsOf:path) }
             else if try automation.isOpen(path) { rawSource = try automation.saveSource(path) }
             else { rawSource = try Data(contentsOf:path) }
             try validateSource(rawSource)
             let rawRevision = sha256(rawSource)
+            let semanticUnchanged: Bool
+            if current.syncedSourceRevision == rawRevision {
+                semanticUnchanged = true
+            } else if isInDrawIntSource(rawSource),
+                      let previousSource = try? decodeSource(current.originalTag).source,
+                      let canonNew = canonicalInDrawInt(rawSource),
+                      let canonOld = canonicalInDrawInt(previousSource) {
+                semanticUnchanged = canonNew == canonOld
+            } else {
+                semanticUnchanged = false
+            }
+            if semanticUnchanged && current.syncedSourceRevision != rawRevision {
+                current.syncedSourceRevision = rawRevision
+            }
             let source = current.chemApplication?.kind == .indraw ? normalizeCDXHeader(rawSource) : rawSource
             if automation.supportsNativeOLE(in:current.host), !automation.supportsNativeOLEWrite,
                try automation.office("ole-kind",current.host,[current.document,current.id]) == "ole",
-               current.syncedSourceRevision != rawRevision {
+               !semanticUnchanged {
                 throw ChemOfficeError(L("ole.writeDisabled"))
             }
-            if closing && current.syncedSourceRevision == rawRevision {
-                if try !closeSavedEditor(path,source:rawSource,gesture:gesture) {
-                    current.busy = false; session = current; try writeState()
-                    return true
+            if semanticUnchanged {
+                if closing {
+                    if try !closeSavedEditor(path,source:rawSource,gesture:gesture) {
+                        current.busy = false; session = current; try writeState()
+                        return true
+                    }
+                    editingOpen = false
+                    _ = try automation.activateOffice(current.host,current.document,current.id)
+                    session = nil; try writeState()
+                    record("closed_synced",["host":current.host,"drawing_id":current.id,"gesture":gesture])
+                } else {
+                    current.busy = false; session = current; editingOpen = true; try writeState()
                 }
-                editingOpen = false
-                _ = try automation.activateOffice(current.host,current.document,current.id)
-                session = nil; try writeState()
-                record("closed_synced",["host":current.host,"drawing_id":current.id,"gesture":gesture])
                 return false
             }
             let snapshot = directory.appendingPathComponent("saved-\(UUID().uuidString)").appendingPathExtension(path.pathExtension)
@@ -441,7 +460,7 @@ class NativeBridge {
         case "close":
             if let id = event["id"] as? String, id != session?.id { return }
             if let path = event["path"] as? String, path != session?.path { return }
-            try finish(event["gesture"] as? String ?? "unknown")
+            try finish(event["gesture"] as? String ?? "unknown", skipSave: event["skipSave"] as? Bool ?? false)
         case "save":
             if let id = event["id"] as? String, let path = event["path"] as? String, let source = event["source"] as? Data {
                 try save(SavedDrawingChange(id:id,path:path,source:source))

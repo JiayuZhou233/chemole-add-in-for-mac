@@ -50,6 +50,43 @@ func inflateData(_ data: Data, limit: Int, raw: Bool = false) throws -> Data {
     output.count = Int(stream.total_out)
     return output
 }
+func inflateGzipData(_ data: Data, limit: Int) throws -> Data {
+    var stream = z_stream()
+    try require(inflateInit2_(&stream, MAX_WBITS + 32, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK, L("native.152"))
+    defer { inflateEnd(&stream) }
+    var output = Data(count: limit + 1)
+    let status = data.withUnsafeBytes { input in output.withUnsafeMutableBytes { buffer in
+        stream.next_in = UnsafeMutablePointer(mutating: input.bindMemory(to: Bytef.self).baseAddress)
+        stream.avail_in = uInt(data.count)
+        stream.next_out = buffer.bindMemory(to: Bytef.self).baseAddress
+        stream.avail_out = uInt(limit + 1)
+        return inflate(&stream, Z_FINISH)
+    }}
+    try require(status == Z_STREAM_END && stream.total_out <= limit && stream.avail_in == 0, L("native.153"))
+    output.count = Int(stream.total_out)
+    return output
+}
+func canonicalInDrawInt(_ source: Data) -> Data? {
+    guard isInDrawIntSource(source), var text = String(data: source, encoding: .utf8) else { return nil }
+    if text.hasPrefix("\u{feff}") { text.removeFirst() }
+    while text.last == "\0" { text.removeLast() }
+    if text.hasPrefix("INDRAW_INT_COMPRESSED\n") || text.hasPrefix("INDRAW_INT_COMPRESSED\r\n") {
+        guard let nl = text.firstIndex(of: "\n") else { return nil }
+        let b64 = String(text[text.index(after: nl)...]).filter { !$0.isWhitespace }
+        guard let gz = Data(base64Encoded: b64),
+              let raw = try? inflateGzipData(gz, limit: maxSourceBytes),
+              let decoded = String(data: raw, encoding: .utf8) else { return nil }
+        text = decoded
+    }
+    // Strip per-save volatile session/timestamp fields so an untouched save compares equal.
+    if let tabRe = try? NSRegularExpression(pattern: #""tabId"\s*:\s*"[^"]*""#) {
+        text = tabRe.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: #""tabId":"""#)
+    }
+    if let tsRe = try? NSRegularExpression(pattern: #"InDraw \d{10}2D"#) {
+        text = tsRe.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "InDraw 00000000002D")
+    }
+    return Data(text.utf8)
+}
 func deflateData(_ data: Data) throws -> Data {
     var size = compressBound(uLong(data.count)), output = Data(count: Int(compressBound(uLong(data.count))))
     let status = data.withUnsafeBytes { input in output.withUnsafeMutableBytes { buffer in

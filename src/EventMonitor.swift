@@ -296,6 +296,7 @@ guard CommandLine.arguments.count == 2 else { exit(64) }
 let statePath = CommandLine.arguments[1]
 var tap: CFMachPort?
 var interceptedClick = InterceptedMouseClick<() -> Void>()
+var inDrawTouchedSessionID: String?
 
 func emit(_ object: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject:object) else { return }
@@ -626,6 +627,16 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
         let key = event.getIntegerValueField(.keyboardEventKeycode)
         if key == 53 { interceptedClick.reset() }
         invalidatePasteMenu()
+        // Record typing activity inside an active InDraw session (excluding close/quit shortcuts)
+        // so closing without any edit skips Cmd+S and leaves no Office Undo entry.
+        let activeState = state()
+        if activeState["chemBundle"] as? String == ChemDrawApplication.inDrawBundle,
+           let sid = activeState["id"] as? String,
+           let frontApp = NSWorkspace.shared.frontmostApplication,
+           matchesSessionApplication(frontApp, activeState) {
+            let isCloseOrQuit = event.flags.contains(.maskCommand) && (key == 13 || key == 12)
+            if !isCloseOrQuit { inDrawTouchedSessionID = sid }
+        }
         // Only Command-V, Command-W, and Command-Q need a target or session lookup.
         guard (key == 9 || key == 13 || key == 12), event.flags.contains(.maskCommand) else {
             return Unmanaged.passUnretained(event)
@@ -703,7 +714,7 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     let closeKey = plainCmd && keyCode == 13
     let quitKey = isInDrawSession && plainCmd && keyCode == 12
     // Typing and native saves need no synchronous accessibility round trip.
-    guard closeKey || quitKey || type == .leftMouseDown,
+    guard closeKey || quitKey || type == .leftMouseDown || type == .rightMouseDown,
           let title = current["windowTitle"] as? String else { return Unmanaged.passUnretained(event) }
     let candidateWindow: AXUIElement?
     if matchesSessionApplication(front, current) {
@@ -718,10 +729,18 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     // Preview export uses an independent saved file. Keep native typing and
     // dialogs responsive, and queue a close behind any in-flight save.
     let closeClick = type == .leftMouseDown && closeButtonContains(window, event.location)
+    if isInDrawSession && (type == .leftMouseDown || type == .rightMouseDown) && !closeClick,
+       matchesSessionApplication(front, current),
+       let sid = current["id"] as? String {
+        inDrawTouchedSessionID = sid
+    }
     if closeKey || quitKey || closeClick {
         let gesture = quitKey ? "command-q" : (closeKey ? "command-w" : "red-button")
+        let sid = current["id"] as? String ?? ""
+        let skipSave = isInDrawSession && inDrawTouchedSessionID != sid
+        if isInDrawSession { inDrawTouchedSessionID = nil }
         let request: [String:Any] = ["event": "close", "gesture": gesture,
-                                   "id":current["id"] as? String ?? "","path":current["path"] as? String ?? ""]
+                                   "id":sid,"path":current["path"] as? String ?? "","skipSave":skipSave]
         if closeClick {
             interceptedClick.intercept(targetPID:front.processIdentifier,eventNumber:event.getIntegerValueField(.mouseEventNumber)) { emit(request) }
         } else if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {

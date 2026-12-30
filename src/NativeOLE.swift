@@ -454,7 +454,33 @@ enum ChemDrawOLE {
         parts[slides[0]] = document.xmlData
         return try zipPackage(parts)
     }
-    static func presentation(_ preview:Data) throws -> Data {
+    static func chemDrawExtentEMU(source:Data, vector:Data) -> (width:Int, height:Int)? {
+        guard source.starts(with:Data("VjCD0100".utf8)),
+              let aspect = try? svgAspect(vector), aspect.isFinite, aspect > 0 else { return nil }
+        let cdxBounds = (try? ChemDrawSourceSettings(source))?.drawingBounds
+        var svgWidth: Double? = nil
+        if let doc = try? xml(vector), let root = doc.rootElement() {
+            let vb = attribute(root,"viewBox").replacingOccurrences(of:",",with:" ")
+                .split(whereSeparator:\.isWhitespace).compactMap { Double($0) }
+            if vb.count == 4, vb[2].isFinite, vb[2] > 0 { svgWidth = vb[2] }
+        }
+        let widthPt: Double
+        if let cdxW = cdxBounds?.width, cdxW.isFinite, cdxW > 0 {
+            if let svgW = svgWidth, svgW >= cdxW * 0.85, svgW <= cdxW * 1.45 {
+                widthPt = svgW
+            } else {
+                widthPt = cdxW + 4.0
+            }
+        } else if let svgW = svgWidth {
+            widthPt = svgW
+        } else {
+            return nil
+        }
+        let widthEMU = max(12700, Int((widthPt * 12700.0).rounded()))
+        let heightEMU = max(12700, Int((Double(widthEMU) * aspect).rounded()))
+        return (widthEMU, heightEMU)
+    }
+    static func presentation(_ preview:Data, extentHimetric:(width:Int,height:Int)? = nil) throws -> Data {
         let bitmap = try renderImage(preview), width = bitmap.pixelsWide, height = bitmap.pixelsHigh
         let stride = (width*3+3)/4*4
         var dib = Data()
@@ -476,8 +502,10 @@ enum ChemDrawOLE {
             }
         }
         dib.append(pixels)
+        let hmWidth = extentHimetric?.width ?? width
+        let hmHeight = extentHimetric?.height ?? height
         var result = Data()
-        for value in [0xffffffff,8,4,1,0xffffffff,2,0,width,height,dib.count] { result.appendLE(value) }
+        for value in [0xffffffff,8,4,1,0xffffffff,2,0,hmWidth,hmHeight,dib.count] { result.appendLE(value) }
         result.append(dib); return result
     }
     static func create(source:Data, preview:Data, original:Data? = nil) throws -> Data {
@@ -524,7 +552,16 @@ enum ChemDrawOLE {
             var ole = Data(); for value in [0x02000001,0,0,0,0] { ole.appendLE(value) }
             replacements[streams["\u{1}Ole"]!] = ole
         }
-        let rendered = try presentation(preview)
+        var extentHimetric: (width:Int, height:Int)? = nil
+        if let bounds = (try? ChemDrawSourceSettings(source))?.drawingBounds,
+           bounds.width.isFinite, bounds.width > 0,
+           let bitmap = try? renderImage(preview), bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0 {
+            let aspect = Double(bitmap.pixelsHigh) / Double(bitmap.pixelsWide)
+            let hmW = max(35, Int(((bounds.width + 4.0) * 2540.0 / 72.0).rounded()))
+            let hmH = max(35, Int((Double(hmW) * aspect).rounded()))
+            extentHimetric = (hmW, hmH)
+        }
+        let rendered = try presentation(preview, extentHimetric:extentHimetric)
         for (name,index) in streams where name.hasPrefix("\u{2}OlePres") { replacements[index] = rendered }
         let result = try storage.replacing(replacements)
         try require(try CompoundFile(result).chemdrawSource() == source,L("ole.storage"))
@@ -580,7 +617,7 @@ enum ChemDrawOLE {
             rels.rootElement()!.addChild(node.copy() as! XMLElement)
         }
         let extent = try nodes(frame,"./*[local-name()='xfrm']/*[local-name()='ext']").first
-        let oleExtent = inDrawExtentEMU(object)
+        let oleExtent = inDrawExtentEMU(object) ?? chemDrawExtentEMU(source:source, vector:vector)
         if let extent, let width = Int(attribute(extent,"cx")), width > 0 {
             let height = Int((Double(width)*(try svgAspect(vector))).rounded())
             set(extent,"cy",String(height))
@@ -643,7 +680,7 @@ enum ChemDrawOLE {
         let archive = try OfficeArchive(template)
         var parts = [String:Data]()
         for name in archive.entries.keys { parts[name] = try archive.read(name) }
-        let oleExtent = inDrawExtentEMU(object)
+        let oleExtent = inDrawExtentEMU(object) ?? chemDrawExtentEMU(source:source, vector:vector)
         let width = oleExtent?.width ?? 5080000
         let height = try oleExtent?.height ?? Int(Double(width) * svgAspect(vector))
         let oleDisplayName = programID == inDrawProgramID ? "InDraw Object" : "CS ChemDraw Drawing"

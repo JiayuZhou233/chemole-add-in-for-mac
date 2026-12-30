@@ -95,7 +95,7 @@ for n,(key,entry) in enumerate(CATALOG.items(),1):
 output('docs/ui-strings.tsv',stream.getvalue())
 review = '''<!doctype html>
 <html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>中英文文案核对 · ChemDraw Add-in for Mac</title>
+<title>中英文文案核对 · ChemOLE Add-in for Mac</title>
 <style>
 :root{font:14px/1.6 -apple-system,BlinkMacSystemFont,sans-serif;color:#243047;background:#f5f7fb}body{margin:24px}header{max-width:1100px}h1{font-size:26px}p{margin:8px 0}input[type=search]{width:min(680px,90%);padding:12px;border:1px solid #ccd3df;border-radius:8px}button{padding:10px;margin:10px;cursor:pointer}table{width:100%;border-collapse:collapse;background:white;margin-top:20px;table-layout:fixed}th,td{padding:12px;border:1px solid #dce2ec;text-align:left;vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap}th{position:sticky;top:0;background:#eaf0fa}th:nth-child(1){width:50px}th:nth-child(2){width:18%}th:last-child{width:15%}small{display:block;color:#677388;margin-top:8px}textarea{box-sizing:border-box;width:100%;min-height:80px;border:1px solid #dce2ec}tr:has(input:checked){background:#edf8f2}[hidden]{display:none}@media print{header input,button,textarea{display:none}th{position:static}body{margin:0}}
 </style>

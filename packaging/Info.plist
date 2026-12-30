@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.chemdraw_addin.mac</string>
-<key>CFBundleName</key><string>ChemDraw Add-in for Mac</string>
-<key>CFBundleDisplayName</key><string>ChemDraw Add-in for Mac</string>
-<key>CFBundleExecutable</key><string>ChemDraw Add-in</string>
+<key>CFBundleIdentifier</key><string>com.chemole_addin.mac</string>
+<key>CFBundleName</key><string>ChemOLE Add-in for Mac</string>
+<key>CFBundleDisplayName</key><string>ChemOLE Add-in for Mac</string>
+<key>CFBundleExecutable</key><string>ChemOLE Add-in</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>2.1.1</string>
 <key>CFBundleVersion</key><string>47</string>
-<key>CFBundleIconFile</key><string>ChemDraw Add-in</string>
+<key>CFBundleIconFile</key><string>ChemOLE Add-in</string>
 <key>LSMinimumSystemVersion</key><string>12.0</string>
 <key>LSUIElement</key><true/>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string><string>zh-Hant</string></array>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>ChemDraw Add-in for Mac controls ChemDraw, Word, PowerPoint and Excel to edit chemical drawings locally and write them back to your document.</string>
+<key>NSAppleEventsUsageDescription</key><string>ChemOLE Add-in for Mac controls ChemDraw, InDraw, Word, PowerPoint and Excel to edit chemical drawings locally and write them back to your document.</string>
 </dict></plist>

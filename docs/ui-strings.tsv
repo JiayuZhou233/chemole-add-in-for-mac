@@ -2,7 +2,7 @@
 1	native.000	src/EventMonitor.swift	"未找到ChemDraw或正在编辑的绘图。
 "	"ChemDraw or the managed drawing was not found.
 "		
-2	native.005	src/EventMonitor.swift	请在系统设置 → 辅助功能中启用ChemDraw Add-in for Mac，设置加载项窗口会自动继续。	Please enable ChemDraw Add-in for Mac in System Settings → Accessibility. Add-in Setup will continue automatically.		
+2	native.005	src/EventMonitor.swift	请在系统设置 → 辅助功能中启用ChemOLE Add-in for Mac，设置加载项窗口会自动继续。	Please enable ChemOLE Add-in for Mac in System Settings → Accessibility. Add-in Setup will continue automatically.		
 3	native.006	src/EventMonitor.swift	macOS未允许启动键盘与鼠标监听。	macOS did not allow the event monitor to start.		
 4	native.007	src/NativeActivity.swift	正在准备可编辑结构…	Preparing an editable drawing…		
 5	native.008	src/NativeActivity.swift	正在更新Office中的结构…	Updating the drawing in Office…		
@@ -80,7 +80,7 @@ Latest stable release on GitHub: {1}"
 73	native.108	src/NativeApplication.swift	好	OK		
 74	native.109	src/NativeApplication.swift	取消	Cancel		
 75	native.110	src/NativeApplication.swift	启用Office本地面板	Enable the Local Office Panel		
-76	native.111	src/NativeApplication.swift	请在macOS认证提示中确认，以便Office连接本机ChemDraw Add-in for Mac面板。	Confirm the macOS authentication prompt so Office can connect to the local ChemDraw Add-in for Mac panel.		
+76	native.111	src/NativeApplication.swift	请在macOS认证提示中确认，以便Office连接本机ChemOLE Add-in for Mac面板。	Confirm the macOS authentication prompt so Office can connect to the local ChemOLE Add-in for Mac panel.		
 77	native.112	src/NativeApplication.swift	启用本地连接	Enable Local Connection		
 78	native.113	src/NativeApplication.swift	Office本地连接已启用	Local Office Connection Enabled		
 79	native.114	src/NativeApplication.swift	请保存手头工作并重新打开Word、PowerPoint和Excel。	Save your work and reopen Word, PowerPoint and Excel.		
@@ -100,7 +100,7 @@ Latest stable release on GitHub: {1}"
 93	native.133	src/NativeBridge.swift	Office中的结构与ChemDraw最终结构不一致。	Office source differs from the final ChemDraw source		
 94	native.134	src/NativeBridge.swift	Office返回的绘图尺寸无效。	Office returned invalid drawing dimensions		
 95	native.135	src/NativeBridge.swift	Office图片比例与ChemDraw画布不一致。	Office figure proportions differ from the ChemDraw canvas		
-96	native.136	src/NativeBridge.swift	无法在{0}准备Office预览。请打开ChemDraw Add-in for Mac，选择“修复加载项”，允许macOS访问Office文件夹后重试。已保留复制的结构或编辑草稿。{1}	Could not prepare the Office preview at {0}. Open ChemDraw Add-in for Mac, choose “Repair Add-in”, allow access to the Office folders, then retry. Your captured source or editing draft has been retained. {1}		
+96	native.136	src/NativeBridge.swift	无法在{0}准备Office预览。请打开ChemOLE Add-in for Mac，选择“修复加载项”，允许macOS访问Office文件夹后重试。已保留复制的结构或编辑草稿。{1}	Could not prepare the Office preview at {0}. Open ChemOLE Add-in for Mac, choose “Repair Add-in”, allow access to the Office folders, then retry. Your captured source or editing draft has been retained. {1}		
 97	native.137	src/NativeBridge.swift	目标Office文档已不可用。	The target Office document is no longer available		
 98	native.138	src/NativeBridge.swift	请先完成当前ChemDraw窗口中的编辑，再打开另一幅绘图。	Finish the visible ChemDraw edit before opening another drawing		
 99	native.139	src/NativeBridge.swift；src/NativeCore.swift	图片内的结构标识与Office图片标识不一致。	Graphic source identity differs from its Office figure		
@@ -172,13 +172,13 @@ Latest stable release on GitHub: {1}"
 165	native.226	src/NativeCore.swift	已保存Office文档中的结构与ChemDraw最终结构不一致。	Saved Office source differs from the final ChemDraw source		
 166	native.227	src/NativeCore.swift	Office图片比例与原生矢量画布不一致。	Office figure proportions differ from the native vector canvas		
 167	native.231	src/NativeInstaller.swift	Office目录写入后无法读回：{0}	Could not read back the Office directory after writing: {0}		
-168	native.232	src/NativeInstaller.swift	无法识别当前应用，请重新安装ChemDraw Add-in for Mac。	The current app could not be identified. Reinstall ChemDraw Add-in for Mac.		
+168	native.232	src/NativeInstaller.swift	无法识别当前应用，请重新安装ChemOLE Add-in for Mac。	The current app could not be identified. Reinstall ChemOLE Add-in for Mac.		
 169	native.233	src/NativeInstaller.swift	重新请求Office文件访问失败：{0}。请重试“修复加载项”，或重新安装当前版本。	Could not request Office file access again: {0}. Retry “Repair Add-in”, or reinstall the current version.		
-170	native.234	src/NativeInstaller.swift	macOS尚未信任本地连接证书。请打开ChemDraw Add-in for Mac，选择“修复加载项”并完成macOS认证提示，然后重新打开Office。	macOS has not trusted the localhost certificate. Open ChemDraw Add-in for Mac, choose “Repair Add-in” and complete the macOS authentication prompt, then restart Office.		
+170	native.234	src/NativeInstaller.swift	macOS尚未信任本地连接证书。请打开ChemOLE Add-in for Mac，选择“修复加载项”并完成macOS认证提示，然后重新打开Office。	macOS has not trusted the localhost certificate. Open ChemOLE Add-in for Mac, choose “Repair Add-in” and complete the macOS authentication prompt, then restart Office.		
 171	native.235	src/NativeInstaller.swift	已安装的加载项配置与当前版本不一致。	The installed manifest does not match this version		
 172	native.236	src/NativeInstaller.swift	已安装并验证：{0}	Installed and verified: {0}		
 173	native.237	src/NativeInstaller.swift	Office设置未完成：{0}	Office setup incomplete: {0}		
-174	native.238	src/NativeInstaller.swift	打开ChemDraw Add-in for Mac → 设置加载项。为访问被拒绝的Office应用选择“重新授权文件访问”，然后在macOS提示或“文件与文件夹”中允许Microsoft Word和Microsoft PowerPoint；设置会自动重试。	Open ChemDraw Add-in for Mac → Add-in Setup. Choose “Authorize File Access Again” for a blocked Office host, then allow Microsoft Word and Microsoft PowerPoint in the macOS prompts or Files & Folders; setup retries automatically.		
+174	native.238	src/NativeInstaller.swift	打开ChemOLE Add-in for Mac → 设置加载项。为访问被拒绝的Office应用选择“重新授权文件访问”，然后在macOS提示或“文件与文件夹”中允许Microsoft Word和Microsoft PowerPoint；设置会自动重试。	Open ChemOLE Add-in for Mac → Add-in Setup. Choose “Authorize File Access Again” for a blocked Office host, then allow Microsoft Word and Microsoft PowerPoint in the macOS prompts or Files & Folders; setup retries automatically.		
 175	native.240	src/NativeInstaller.swift	macOS保护此文件夹；请在Office中确认加载项入口：{0}	macOS protects this folder; confirm the entry in Office: {0}		
 176	native.241	src/NativeInstaller.swift	加载项配置缺失或无法读取：{0}；{1}	Manifest missing or unreadable: {0} — {1}		
 177	native.243	src/NativeInstaller.swift	检测到Mac App Store版本：{0}；请在Office中确认激活。	Mac App Store build detected: {0}; confirm activation inside Office.		
@@ -186,11 +186,11 @@ Latest stable release on GitHub: {1}"
 179	native.245	src/NativeInstaller.swift	ChemDraw：未找到已安装的应用。	ChemDraw: no installed application found		
 180	native.246	src/NativeInstaller.swift	本地连接证书：	Local certificate: 		
 181	native.247	src/NativeInstaller.swift	已信任localhost	trusted for localhost		
-182	native.248	src/NativeInstaller.swift	尚未信任；请在ChemDraw Add-in for Mac中选择“修复加载项”，完成认证后重新打开Office。	Not trusted; choose “Repair Add-in” in ChemDraw Add-in for Mac, authenticate, then reopen Office.		
+182	native.248	src/NativeInstaller.swift	尚未信任；请在ChemOLE Add-in for Mac中选择“修复加载项”，完成认证后重新打开Office。	Not trusted; choose “Repair Add-in” in ChemOLE Add-in for Mac, authenticate, then reopen Office.		
 183	native.249	src/NativeInstaller.swift	本地助手：	Local helper: 		
-184	native.250	src/NativeInstaller.swift	请从“应用程序”打开ChemDraw Add-in for Mac。	open ChemDraw Add-in for Mac from Applications		
+184	native.250	src/NativeInstaller.swift	请从“应用程序”打开ChemOLE Add-in for Mac。	open ChemOLE Add-in for Mac from Applications		
 185	native.251	src/NativeMain.swift	请先在ChemDraw中选择结构并复制，再粘贴可编辑结构。	Select and copy a structure in ChemDraw, then paste an editable drawing.		
-186	native.252	src/NativeMain.swift	ChemDraw Add-in for Mac监听程序已在运行。	A ChemDraw Add-in for Mac monitor is already running		
+186	native.252	src/NativeMain.swift	ChemOLE Add-in for Mac监听程序已在运行。	A ChemOLE Add-in for Mac monitor is already running		
 187	native.253	src/NativeMain.swift	助手正在停止。	Helper is stopping		
 188	native.255	src/NativeMain.swift	键盘与鼠标监听需要重新授权。	Keyboard and mouse monitoring needs authorization again.		
 189	native.256	src/NativeMain.swift	键盘与鼠标监听意外退出（状态{0}）。编辑草稿已保留，请在设置加载项中点击“重新检查”。	Keyboard and mouse monitoring stopped unexpectedly (status {0}). Your editing draft has been retained. Click “Check Again” in Add-in Setup.		
@@ -201,8 +201,8 @@ Latest stable release on GitHub: {1}"
 194	native.264	src/NativeMonitorEvents.swift	本机监听事件不完整。	Incomplete native monitor event		
 195	native.265	src/NativeOfficeUI.swift	本地服务器地址无效。	Invalid local host		
 196	native.266	src/NativeOfficeUI.swift	未找到请求的内容。	Not found		
-197	native.267	src/NativeOfficeUI.swift	请从ChemDraw Add-in for Mac面板执行此操作。	Open this action from the ChemDraw Add-in for Mac panel		
-198	native.268	src/NativeOfficeUI.swift	打开ChemDraw Add-in for Mac →“设置加载项”，完成授权并启动粘贴助手。	Open ChemDraw Add-in for Mac → “Add-in Setup” to finish permissions and start the paste helper.		
+197	native.267	src/NativeOfficeUI.swift	请从ChemOLE Add-in for Mac面板执行此操作。	Open this action from the ChemOLE Add-in for Mac panel		
+198	native.268	src/NativeOfficeUI.swift	打开ChemOLE Add-in for Mac →“设置加载项”，完成授权并启动粘贴助手。	Open ChemOLE Add-in for Mac → “Add-in Setup” to finish permissions and start the paste helper.		
 199	native.269	src/NativeOfficeUI.swift	请求无效。	Invalid request		
 200	native.270	src/NativeOfficeUI.swift	请在Word、PowerPoint或Excel中选择一幅绘图。	Select a drawing in Word, PowerPoint or Excel		
 201	native.272	src/NativeOfficeUI.swift	无法载入本地连接凭据。	Cannot load localhost TLS identity		
@@ -260,9 +260,9 @@ Latest stable release on GitHub: {1}"
 251	native.launchTimeout	src/EventMonitor.swift	ChemDraw未能及时启动。	ChemDraw did not finish launching in time.		
 252	native.manifestResult	src/NativeInstaller.swift	加载项配置{0}：{1}	Manifest {0}: {1}		
 253	native.manifestVerified	src/NativeInstaller.swift	已验证	verified		
-254	native.manifestInvalid	src/NativeInstaller.swift	已过时或无效；请打开ChemDraw Add-in for Mac并选择“修复加载项”	is outdated or invalid; open ChemDraw Add-in for Mac and choose “Repair Add-in”		
+254	native.manifestInvalid	src/NativeInstaller.swift	已过时或无效；请打开ChemOLE Add-in for Mac并选择“修复加载项”	is outdated or invalid; open ChemOLE Add-in for Mac and choose “Repair Add-in”		
 255	native.cacheResult	src/NativeInstaller.swift	Office预览缓存：{0}{1}	Office preview cache: {0}{1}		
-256	native.cacheUnavailable	src/NativeInstaller.swift	；不可用，请打开ChemDraw Add-in for Mac，选择“修复加载项”并允许文件夹访问。	; unavailable. Open ChemDraw Add-in for Mac, choose “Repair Add-in”, and allow folder access.		
+256	native.cacheUnavailable	src/NativeInstaller.swift	；不可用，请打开ChemOLE Add-in for Mac，选择“修复加载项”并允许文件夹访问。	; unavailable. Open ChemOLE Add-in for Mac, choose “Repair Add-in”, and allow folder access.		
 257	native.officeVersion	src/NativeInstaller.swift	{0}版本：{1}	{0} version: {1}		
 258	native.unknown	src/NativeInstaller.swift	未知	unknown		
 259	native.running	src/NativeInstaller.swift	正在运行	running		
@@ -272,7 +272,7 @@ Latest stable release on GitHub: {1}"
 Your ChemDraw."		
 262	pane.intro	office/addin/taskpane.html	为Word、PowerPoint和Excel提供可编辑化学结构与清晰矢量图。	Native chemistry and sharp vectors for Word, PowerPoint and Excel.		
 263	pane.connecting	office/addin/taskpane.html	正在连接本机…	Connecting to your Mac…		
-264	pane.keepRunning	office/addin/taskpane.html	请保持ChemDraw Add-in for Mac运行。点击菜单栏图标打开设置。	Keep ChemDraw Add-in for Mac running. Use its menu bar icon to open settings.		
+264	pane.keepRunning	office/addin/taskpane.html	请保持ChemOLE Add-in for Mac运行。点击菜单栏图标打开设置。	Keep ChemOLE Add-in for Mac running. Use its menu bar icon to open settings.		
 265	pane.paste	office/addin/taskpane.html	粘贴可编辑绘图	Paste editable drawing		
 266	pane.edit	office/addin/taskpane.html	编辑所选绘图	Edit selected drawing		
 267	pane.officeNote	office/addin/taskpane.html	请在Word、PowerPoint或Excel中打开此面板，以编辑所选绘图。	Open this panel inside Word, PowerPoint or Excel to edit a selection.		
@@ -282,8 +282,8 @@ Your ChemDraw."
 271	pane.step3	office/addin/taskpane.html	双击绘图即可编辑，ChemDraw未运行时也可打开。	Double-click the drawing to edit, even when ChemDraw is closed.		
 272	pane.step4	office/addin/taskpane.html	在ChemDraw中保存，即可更新Office中的图片并继续编辑。关闭ChemDraw文档后可返回原文档。	Save in ChemDraw to update Office while editing. Close the ChemDraw document to return to your original document.		
 273	pane.troubleshooting	office/addin/taskpane.html	安装与故障排查	Installation and troubleshooting		
-274	pane.setupHelp	office/addin/taskpane.html	从“应用程序”或菜单栏图标打开ChemDraw Add-in for Mac。选择“设置加载项”，查看授权并自动配置本地编辑助手。	Open ChemDraw Add-in for Mac from Applications or its menu bar icon. Choose “Add-in Setup” to view permissions and automatically configure the local editing helper.		
-275	pane.activationHelp	office/addin/taskpane.html	在“开始 → 加载项 → 开发人员加载项 → ChemDraw Add-in for Mac”中激活。激活后也可从ChemDraw Add-in for Mac功能区选项卡打开。	Find the entry under Home → Add-ins → Developer Add-ins → ChemDraw Add-in for Mac. Once activated, the ChemDraw Add-in for Mac ribbon tab also opens it.		
+274	pane.setupHelp	office/addin/taskpane.html	从“应用程序”或菜单栏图标打开ChemOLE Add-in for Mac。选择“设置加载项”，查看授权并自动配置本地编辑助手。	Open ChemOLE Add-in for Mac from Applications or its menu bar icon. Choose “Add-in Setup” to view permissions and automatically configure the local editing helper.		
+275	pane.activationHelp	office/addin/taskpane.html	在“开始 → 加载项 → 开发人员加载项 → ChemOLE Add-in for Mac”中激活。激活后也可从ChemOLE Add-in for Mac功能区选项卡打开。	Find the entry under Home → Add-ins → Developer Add-ins → ChemOLE Add-in for Mac. Once activated, the ChemOLE Add-in for Mac ribbon tab also opens it.		
 276	pane.officeHelp	office/addin/taskpane.html	使用已安装的Office。在每个应用中点击蓝色C图标以激活面板。若自动检查显示入口被禁用，请在Office前台实际点击确认。	Use your existing Office installation. Open the blue C entry inside each app to activate the panel. If an automated check labels the entry disabled, confirm it with an actual foreground click.		
 277	pane.repairHelp	office/addin/taskpane.html	若面板无法加载，请打开设置窗口并选择“修复加载项”。首次安装时还需按提示信任本地连接证书。	If the panel will not load, open the configuration window and choose “Repair Add-in”. A fresh installation also needs the Mac to trust the local localhost certificate.		
 278	pane.previewHelp	office/addin/taskpane.html	本地预览自动选择已安装的最新ChemDraw，并使用Office桌面应用。生成的SVG绘图包含完整的可编辑源数据。	This local preview automatically selects the newest installed ChemDraw and needs the desktop Office applications. It creates managed SVG drawings with full editable source.		
@@ -299,7 +299,7 @@ Your ChemDraw."
 288	pane.draftHint	office/addin/taskpane.js	双击原绘图继续编辑，或粘贴新的结构。	Double-click the original drawing to resume, or paste a new structure.		
 289	pane.pasteHint	office/addin/taskpane.js	按⌘V、右键选择“粘贴”，或点击“粘贴可编辑绘图”。	Paste with ⌘V, right-click → Paste, or use Paste editable drawing.		
 290	pane.unavailable	office/addin/taskpane.js	本地助手不可用	Local helper is unavailable		
-291	pane.setupHint	office/addin/taskpane.js	打开ChemDraw Add-in for Mac →“设置加载项”，完成授权并启动粘贴助手。	Open ChemDraw Add-in for Mac → “Add-in Setup” to finish permissions and start the paste helper.		
+291	pane.setupHint	office/addin/taskpane.js	打开ChemOLE Add-in for Mac →“设置加载项”，完成授权并启动粘贴助手。	Open ChemOLE Add-in for Mac → “Add-in Setup” to finish permissions and start the paste helper.		
 292	pane.pasting	office/addin/taskpane.js	正在粘贴可编辑绘图…	Pasting an editable drawing…		
 293	pane.opening	office/addin/taskpane.js	正在ChemDraw中打开所选绘图…	Opening the selected drawing in ChemDraw…		
 294	pane.failed	office/addin/taskpane.js	无法完成绘图操作。	The drawing action could not be completed.		
@@ -307,24 +307,24 @@ Your ChemDraw."
 296	pane.opened	office/addin/taskpane.js	绘图已在ChemDraw中打开。保存以更新Office；关闭ChemDraw文档后可返回原文档。	Your drawing is open in ChemDraw. Save to update Office; close the ChemDraw document to return to your original document.		
 297	manifest.description	office/addin/manifest.xml	使用已安装的ChemDraw编辑带有源数据的矢量化学结构。	Edit source-carrying vector chemistry with your installed ChemDraw.		
 298	manifest.group	office/addin/manifest.xml	ChemDraw绘图	ChemDraw drawings		
-299	manifest.button	office/addin/manifest.xml	打开ChemDraw Add-in for Mac	Open ChemDraw Add-in for Mac		
-300	manifest.help	office/addin/manifest.xml	打开ChemDraw Add-in for Mac面板，编辑所选绘图、检查连接状态及查看使用说明。	Open the ChemDraw Add-in for Mac panel to edit the selected drawing, check connection status, and view instructions.		
-301	system.automation	packaging/Info.plist	ChemDraw Add-in for Mac控制ChemDraw、Word、PowerPoint和Excel，在本机编辑化学结构并回写到文档。	ChemDraw Add-in for Mac controls ChemDraw, Word, PowerPoint and Excel to edit chemical drawings locally and write them back to your document.		
-302	installer.welcome.0	packaging/Welcome.html	ChemDraw Add-in for Mac	ChemDraw Add-in for Mac		
+299	manifest.button	office/addin/manifest.xml	打开ChemOLE Add-in for Mac	Open ChemOLE Add-in for Mac		
+300	manifest.help	office/addin/manifest.xml	打开ChemOLE Add-in for Mac面板，编辑所选绘图、检查连接状态及查看使用说明。	Open the ChemOLE Add-in for Mac panel to edit the selected drawing, check connection status, and view instructions.		
+301	system.automation	packaging/Info.plist	ChemOLE Add-in for Mac控制ChemDraw、InDraw、Word、PowerPoint和Excel，在本机编辑化学结构并回写到文档。	ChemOLE Add-in for Mac controls ChemDraw, InDraw, Word, PowerPoint and Excel to edit chemical drawings locally and write them back to your document.		
+302	installer.welcome.0	packaging/Welcome.html	ChemOLE Add-in for Mac	ChemOLE Add-in for Mac		
 303	installer.welcome.1	packaging/Welcome.html	2.1.1 · Apple Silicon + Intel · macOS 12 或更新	2.1.1 · Apple Silicon + Intel · macOS 12 or later		
 304	installer.welcome.2	packaging/Welcome.html	修复了 Word 无法打开 Windows 64 位版 ChemDraw 嵌入结构的问题，以及 PowerPoint 粘贴时的 -2700 错误。	This update fixes opening structures embedded in Word by 64-bit ChemDraw for Windows and resolves a PowerPoint paste error (-2700).		
 305	installer.welcome.3	packaging/Welcome.html	首次安装请将应用拖入 Applications。已安装的用户可在菜单栏选择“检查更新”。	For a first installation, drag the app into Applications. To update, choose Check for Updates from the menu bar.		
 306	installer.welcome.4	packaging/Welcome.html	安装后自动打开“设置加载项”，按系统提示允许Office文件访问，完成五项检查后即可使用。	Add-in Setup opens automatically after installation. Allow Office file access when prompted, then complete the five checks to start using the app.		
 307	installer.welcome.5	packaging/Welcome.html	已有绘图、连接证书及恢复草稿继续保留。从旧版升级时，按系统提示确认辅助功能和自动化授权。	Existing drawings, connection certificates, and recovery drafts are retained. When upgrading from an older version, confirm Accessibility and Automation access when prompted.		
 308	installer.welcome.6	packaging/Welcome.html	升级前请完成当前编辑并退出应用。	Finish editing and quit the app before upgrading.		
-309	installer.conclusion.0	packaging/Conclusion.html	完成ChemDraw Add-in for Mac安装	ChemDraw Add-in for Mac Installation Complete		
+309	installer.conclusion.0	packaging/Conclusion.html	完成ChemOLE Add-in for Mac安装	ChemOLE Add-in for Mac Installation Complete		
 310	installer.conclusion.1	packaging/Conclusion.html	应用将自动打开“设置加载项”，分别检查Word文件访问、PowerPoint文件访问、辅助功能和粘贴助手。	The app will open Add-in Setup automatically to check Word file access, PowerPoint file access, Accessibility, and the paste helper.		
 311	installer.conclusion.2	packaging/Conclusion.html	请在系统提示中允许访问所用的Word／PowerPoint／Excel。程序会自动验证目录读写并启动助手，五项检查通过后点击“完成”。	Allow access to the Word, PowerPoint and Excel apps you use when prompted. The app will verify directory access and start the helper automatically. Click “Done” when all five checks pass.		
 312	installer.conclusion.3	packaging/Conclusion.html	从旧版升级时，按系统提示确认辅助功能和自动化授权。	When upgrading from an older version, confirm Accessibility and Automation access when prompted.		
 313	installer.conclusion.4	packaging/Conclusion.html	文件访问被拒绝时，点击“重新授权文件访问”或主界面的“修复加载项”，按提示允许后程序会自动继续。	If file access is denied, click “Authorize File Access Again” or “Repair Add-in” in the main window. Allow access when prompted; setup will continue automatically.		
 314	installer.conclusion.5	packaging/Conclusion.html	后续升级在应用内检查更新并确认即可完成。	For later upgrades, check for updates and confirm in the app.		
 315	installer.conclusion.6	packaging/Conclusion.html	结构保存后，ChemDraw编辑窗口保持打开；Office文档由你决定何时保存。	Saving a structure keeps the ChemDraw editing window open. Save your Office document when you choose.		
-316	fixed.product	应用标题、菜单栏提示、Office功能区和安装器	ChemDraw Add-in for Mac	ChemDraw Add-in for Mac		
+316	fixed.product	应用标题、菜单栏提示、Office功能区和安装器	ChemOLE Add-in for Mac	ChemOLE Add-in for Mac		
 317	fixed.icon	Office面板品牌图标	C	C		
 318	fixed.version	菜单栏版本	v{0}	v{0}		
 319	fixed.statusVersion	设置加载项状态	{0} · v{1}	{0} · v{1}		
@@ -339,7 +339,7 @@ Your ChemDraw."
 324	fixed.certificateName	src/NativeInstaller.swift：本地连接证书名称	ChemDraw Add-in for Mac Localhost	ChemDraw Add-in for Mac Localhost		
 325	fixed.certificateOrganization	src/NativeInstaller.swift：本地连接证书组织名称	ChemDraw Add-in for Mac Local Preview	ChemDraw Add-in for Mac Local Preview		
 326	fixed.paneHosts	office/addin/taskpane.js：未连接Office时的页脚	Word + PowerPoint + Excel	Word + PowerPoint + Excel		
-327	fixed.installerTitle	packaging/Distribution.xml：安装器标题	ChemDraw Add-in for Mac {0}	ChemDraw Add-in for Mac {0}		
+327	fixed.installerTitle	packaging/Distribution.xml：安装器标题	ChemOLE Add-in for Mac {0}	ChemOLE Add-in for Mac {0}		
 328	fixed.drawingObject	Office图片对象名及替代文字；结构标识和版本由程序生成	ChemOffice Drawing:{0}:{1}	ChemOffice Drawing:{0}:{1}		
 329	native.pasteRectangle	src/EventMonitor.swift：粘贴菜单诊断	粘贴区域：{0}	paste rectangle: {0}		
 330	native.pdfVector	src/NativePDFVector.swift	无法将PDF绘图指令“{0}”转换为矢量预览。编辑草稿已保留。可在应用菜单中停止助手后关闭绘图。	Could not convert PDF drawing operation “{0}” to a vector preview. Your editing draft is retained. Choose Stop Helper from the app menu to close the drawing.		
@@ -357,7 +357,7 @@ Your ChemDraw."
 342	excel.error.5	office/excel/adapter.applescript	回写期间原Excel图片发生变化，两个版本均已保留，请确认原图片后重试。	Original Excel figure changed during write-back; retained both versions		
 343	excel.error.6	office/excel/adapter.applescript	Excel图片回写验证失败，编辑草稿已保留，请重试。	Excel replacement could not be verified; draft retained		
 344	install.copyTitle	src/NativeApplication.swift	先将应用拖入Applications	Move the App to Applications		
-345	install.copyHint	src/NativeApplication.swift	请将ChemDraw Add-in for Mac拖到磁盘映像旁的Applications文件夹，再打开应用完成首次设置。	Drag ChemDraw Add-in for Mac into the Applications folder in the disk image, then open the installed app to complete first-run setup.		
+345	install.copyHint	src/NativeApplication.swift	请将ChemOLE Add-in for Mac拖到磁盘映像旁的Applications文件夹，再打开应用完成首次设置。	Drag ChemOLE Add-in for Mac into the Applications folder in the disk image, then open the installed app to complete first-run setup.		
 346	native.pdfExport	src/NativeAutomation.swift	ChemDraw无法导出PDF预览。请在ChemDraw中重新保存结构，或重新复制结构后粘贴。{0}	ChemDraw could not export the PDF preview. Save the structure again in ChemDraw, or copy it again and retry pasting. {0}		
 347	update.preparing	src/NativeApplication.swift	正在准备更新…	Preparing the update…		
 348	update.stopping	src/NativeApplication.swift	正在停止助手，完成后自动重新打开…	Stopping the helper; the app will reopen automatically…		

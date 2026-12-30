@@ -11,7 +11,7 @@ struct AppUpdateRequest:Codable {
 // The update worker is copied outside the application before the old app quits.
 // Application data, Office manifests, certificates and system consent stay put.
 enum NativeAppUpdate {
-    static let identifier = "com.chemdraw_addin.mac"
+    static let identifier = "com.chemole_addin.mac"
     static let applicationName = "ChemDraw Add-in for Mac.app"
     static func team(of app:URL) throws -> String {
         var code:SecStaticCode?, information:CFDictionary?
@@ -81,7 +81,7 @@ enum NativeAppUpdate {
             let manifest = folder.appendingPathComponent("request.json")
             try JSONEncoder().encode(request).write(to:manifest,options:.atomic)
             let worker = folder.appendingPathComponent("update-worker")
-            let requirement = "anchor apple generic and identifier \"com.chemdraw_addin.mac.helper\" and certificate leaf[subject.OU] = \"\(team)\""
+            let requirement = "anchor apple generic and identifier \"com.chemole_addin.mac.helper\" and certificate leaf[subject.OU] = \"\(team)\""
             _ = try command("/usr/bin/codesign",["--verify","--strict","--all-architectures","-R","="+requirement,workerSource.path])
             try FileManager.default.copyItem(at:workerSource,to:worker)
             try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:worker.path)

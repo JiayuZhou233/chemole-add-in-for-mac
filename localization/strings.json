@@ -7,8 +7,8 @@
     ]
   },
   "native.005": {
-    "zh": "请在系统设置 → 辅助功能中启用ChemDraw Add-in for Mac，设置加载项窗口会自动继续。",
-    "en": "Please enable ChemDraw Add-in for Mac in System Settings → Accessibility. Add-in Setup will continue automatically.",
+    "zh": "请在系统设置 → 辅助功能中启用ChemOLE Add-in for Mac，设置加载项窗口会自动继续。",
+    "en": "Please enable ChemOLE Add-in for Mac in System Settings → Accessibility. Add-in Setup will continue automatically.",
     "locations": [
       "src/EventMonitor.swift"
     ]
@@ -525,8 +525,8 @@
     ]
   },
   "native.111": {
-    "zh": "请在macOS认证提示中确认，以便Office连接本机ChemDraw Add-in for Mac面板。",
-    "en": "Confirm the macOS authentication prompt so Office can connect to the local ChemDraw Add-in for Mac panel.",
+    "zh": "请在macOS认证提示中确认，以便Office连接本机ChemOLE Add-in for Mac面板。",
+    "en": "Confirm the macOS authentication prompt so Office can connect to the local ChemOLE Add-in for Mac panel.",
     "locations": [
       "src/NativeApplication.swift"
     ]
@@ -666,8 +666,8 @@
     ]
   },
   "native.136": {
-    "zh": "无法在{0}准备Office预览。请打开ChemDraw Add-in for Mac，选择“修复加载项”，允许macOS访问Office文件夹后重试。已保留复制的结构或编辑草稿。{1}",
-    "en": "Could not prepare the Office preview at {0}. Open ChemDraw Add-in for Mac, choose “Repair Add-in”, allow access to the Office folders, then retry. Your captured source or editing draft has been retained. {1}",
+    "zh": "无法在{0}准备Office预览。请打开ChemOLE Add-in for Mac，选择“修复加载项”，允许macOS访问Office文件夹后重试。已保留复制的结构或编辑草稿。{1}",
+    "en": "Could not prepare the Office preview at {0}. Open ChemOLE Add-in for Mac, choose “Repair Add-in”, allow access to the Office folders, then retry. Your captured source or editing draft has been retained. {1}",
     "locations": [
       "src/NativeBridge.swift"
     ]
@@ -1171,8 +1171,8 @@
     ]
   },
   "native.232": {
-    "zh": "无法识别当前应用，请重新安装ChemDraw Add-in for Mac。",
-    "en": "The current app could not be identified. Reinstall ChemDraw Add-in for Mac.",
+    "zh": "无法识别当前应用，请重新安装ChemOLE Add-in for Mac。",
+    "en": "The current app could not be identified. Reinstall ChemOLE Add-in for Mac.",
     "locations": [
       "src/NativeInstaller.swift"
     ]
@@ -1185,8 +1185,8 @@
     ]
   },
   "native.234": {
-    "zh": "macOS尚未信任本地连接证书。请打开ChemDraw Add-in for Mac，选择“修复加载项”并完成macOS认证提示，然后重新打开Office。",
-    "en": "macOS has not trusted the localhost certificate. Open ChemDraw Add-in for Mac, choose “Repair Add-in” and complete the macOS authentication prompt, then restart Office.",
+    "zh": "macOS尚未信任本地连接证书。请打开ChemOLE Add-in for Mac，选择“修复加载项”并完成macOS认证提示，然后重新打开Office。",
+    "en": "macOS has not trusted the localhost certificate. Open ChemOLE Add-in for Mac, choose “Repair Add-in” and complete the macOS authentication prompt, then restart Office.",
     "locations": [
       "src/NativeInstaller.swift"
     ]
@@ -1213,8 +1213,8 @@
     ]
   },
   "native.238": {
-    "zh": "打开ChemDraw Add-in for Mac → 设置加载项。为访问被拒绝的Office应用选择“重新授权文件访问”，然后在macOS提示或“文件与文件夹”中允许Microsoft Word和Microsoft PowerPoint；设置会自动重试。",
-    "en": "Open ChemDraw Add-in for Mac → Add-in Setup. Choose “Authorize File Access Again” for a blocked Office host, then allow Microsoft Word and Microsoft PowerPoint in the macOS prompts or Files & Folders; setup retries automatically.",
+    "zh": "打开ChemOLE Add-in for Mac → 设置加载项。为访问被拒绝的Office应用选择“重新授权文件访问”，然后在macOS提示或“文件与文件夹”中允许Microsoft Word和Microsoft PowerPoint；设置会自动重试。",
+    "en": "Open ChemOLE Add-in for Mac → Add-in Setup. Choose “Authorize File Access Again” for a blocked Office host, then allow Microsoft Word and Microsoft PowerPoint in the macOS prompts or Files & Folders; setup retries automatically.",
     "locations": [
       "src/NativeInstaller.swift"
     ]
@@ -1269,8 +1269,8 @@
     ]
   },
   "native.248": {
-    "zh": "尚未信任；请在ChemDraw Add-in for Mac中选择“修复加载项”，完成认证后重新打开Office。",
-    "en": "Not trusted; choose “Repair Add-in” in ChemDraw Add-in for Mac, authenticate, then reopen Office.",
+    "zh": "尚未信任；请在ChemOLE Add-in for Mac中选择“修复加载项”，完成认证后重新打开Office。",
+    "en": "Not trusted; choose “Repair Add-in” in ChemOLE Add-in for Mac, authenticate, then reopen Office.",
     "locations": [
       "src/NativeInstaller.swift"
     ]
@@ -1283,8 +1283,8 @@
     ]
   },
   "native.250": {
-    "zh": "请从“应用程序”打开ChemDraw Add-in for Mac。",
-    "en": "open ChemDraw Add-in for Mac from Applications",
+    "zh": "请从“应用程序”打开ChemOLE Add-in for Mac。",
+    "en": "open ChemOLE Add-in for Mac from Applications",
     "locations": [
       "src/NativeInstaller.swift"
     ]
@@ -1297,8 +1297,8 @@
     ]
   },
   "native.252": {
-    "zh": "ChemDraw Add-in for Mac监听程序已在运行。",
-    "en": "A ChemDraw Add-in for Mac monitor is already running",
+    "zh": "ChemOLE Add-in for Mac监听程序已在运行。",
+    "en": "A ChemOLE Add-in for Mac monitor is already running",
     "locations": [
       "src/NativeMain.swift"
     ]
@@ -1374,15 +1374,15 @@
     ]
   },
   "native.267": {
-    "zh": "请从ChemDraw Add-in for Mac面板执行此操作。",
-    "en": "Open this action from the ChemDraw Add-in for Mac panel",
+    "zh": "请从ChemOLE Add-in for Mac面板执行此操作。",
+    "en": "Open this action from the ChemOLE Add-in for Mac panel",
     "locations": [
       "src/NativeOfficeUI.swift"
     ]
   },
   "native.268": {
-    "zh": "打开ChemDraw Add-in for Mac →“设置加载项”，完成授权并启动粘贴助手。",
-    "en": "Open ChemDraw Add-in for Mac → “Add-in Setup” to finish permissions and start the paste helper.",
+    "zh": "打开ChemOLE Add-in for Mac →“设置加载项”，完成授权并启动粘贴助手。",
+    "en": "Open ChemOLE Add-in for Mac → “Add-in Setup” to finish permissions and start the paste helper.",
     "locations": [
       "src/NativeOfficeUI.swift"
     ]
@@ -1802,8 +1802,8 @@
     ]
   },
   "native.manifestInvalid": {
-    "zh": "已过时或无效；请打开ChemDraw Add-in for Mac并选择“修复加载项”",
-    "en": "is outdated or invalid; open ChemDraw Add-in for Mac and choose “Repair Add-in”",
+    "zh": "已过时或无效；请打开ChemOLE Add-in for Mac并选择“修复加载项”",
+    "en": "is outdated or invalid; open ChemOLE Add-in for Mac and choose “Repair Add-in”",
     "locations": [
       "src/NativeInstaller.swift"
     ]
@@ -1816,8 +1816,8 @@
     ]
   },
   "native.cacheUnavailable": {
-    "zh": "；不可用，请打开ChemDraw Add-in for Mac，选择“修复加载项”并允许文件夹访问。",
-    "en": "; unavailable. Open ChemDraw Add-in for Mac, choose “Repair Add-in”, and allow folder access.",
+    "zh": "；不可用，请打开ChemOLE Add-in for Mac，选择“修复加载项”并允许文件夹访问。",
+    "en": "; unavailable. Open ChemOLE Add-in for Mac, choose “Repair Add-in”, and allow folder access.",
     "locations": [
       "src/NativeInstaller.swift"
     ]
@@ -1872,8 +1872,8 @@
     ]
   },
   "pane.keepRunning": {
-    "zh": "请保持ChemDraw Add-in for Mac运行。点击菜单栏图标打开设置。",
-    "en": "Keep ChemDraw Add-in for Mac running. Use its menu bar icon to open settings.",
+    "zh": "请保持ChemOLE Add-in for Mac运行。点击菜单栏图标打开设置。",
+    "en": "Keep ChemOLE Add-in for Mac running. Use its menu bar icon to open settings.",
     "locations": [
       "office/addin/taskpane.html"
     ]
@@ -1942,15 +1942,15 @@
     ]
   },
   "pane.setupHelp": {
-    "zh": "从“应用程序”或菜单栏图标打开ChemDraw Add-in for Mac。选择“设置加载项”，查看授权并自动配置本地编辑助手。",
-    "en": "Open ChemDraw Add-in for Mac from Applications or its menu bar icon. Choose “Add-in Setup” to view permissions and automatically configure the local editing helper.",
+    "zh": "从“应用程序”或菜单栏图标打开ChemOLE Add-in for Mac。选择“设置加载项”，查看授权并自动配置本地编辑助手。",
+    "en": "Open ChemOLE Add-in for Mac from Applications or its menu bar icon. Choose “Add-in Setup” to view permissions and automatically configure the local editing helper.",
     "locations": [
       "office/addin/taskpane.html"
     ]
   },
   "pane.activationHelp": {
-    "zh": "在“开始 → 加载项 → 开发人员加载项 → ChemDraw Add-in for Mac”中激活。激活后也可从ChemDraw Add-in for Mac功能区选项卡打开。",
-    "en": "Find the entry under Home → Add-ins → Developer Add-ins → ChemDraw Add-in for Mac. Once activated, the ChemDraw Add-in for Mac ribbon tab also opens it.",
+    "zh": "在“开始 → 加载项 → 开发人员加载项 → ChemOLE Add-in for Mac”中激活。激活后也可从ChemOLE Add-in for Mac功能区选项卡打开。",
+    "en": "Find the entry under Home → Add-ins → Developer Add-ins → ChemOLE Add-in for Mac. Once activated, the ChemOLE Add-in for Mac ribbon tab also opens it.",
     "locations": [
       "office/addin/taskpane.html"
     ]
@@ -2061,8 +2061,8 @@
     ]
   },
   "pane.setupHint": {
-    "zh": "打开ChemDraw Add-in for Mac →“设置加载项”，完成授权并启动粘贴助手。",
-    "en": "Open ChemDraw Add-in for Mac → “Add-in Setup” to finish permissions and start the paste helper.",
+    "zh": "打开ChemOLE Add-in for Mac →“设置加载项”，完成授权并启动粘贴助手。",
+    "en": "Open ChemOLE Add-in for Mac → “Add-in Setup” to finish permissions and start the paste helper.",
     "locations": [
       "office/addin/taskpane.js"
     ]
@@ -2117,30 +2117,30 @@
     ]
   },
   "manifest.button": {
-    "zh": "打开ChemDraw Add-in for Mac",
-    "en": "Open ChemDraw Add-in for Mac",
+    "zh": "打开ChemOLE Add-in for Mac",
+    "en": "Open ChemOLE Add-in for Mac",
     "locations": [
       "office/addin/manifest.xml"
     ]
   },
   "manifest.help": {
-    "zh": "打开ChemDraw Add-in for Mac面板，编辑所选绘图、检查连接状态及查看使用说明。",
-    "en": "Open the ChemDraw Add-in for Mac panel to edit the selected drawing, check connection status, and view instructions.",
+    "zh": "打开ChemOLE Add-in for Mac面板，编辑所选绘图、检查连接状态及查看使用说明。",
+    "en": "Open the ChemOLE Add-in for Mac panel to edit the selected drawing, check connection status, and view instructions.",
     "locations": [
       "office/addin/manifest.xml"
     ]
   },
   "system.automation": {
-    "zh": "ChemDraw Add-in for Mac控制ChemDraw、Word、PowerPoint和Excel，在本机编辑化学结构并回写到文档。",
-    "en": "ChemDraw Add-in for Mac controls ChemDraw, Word, PowerPoint and Excel to edit chemical drawings locally and write them back to your document.",
+    "zh": "ChemOLE Add-in for Mac控制ChemDraw、InDraw、Word、PowerPoint和Excel，在本机编辑化学结构并回写到文档。",
+    "en": "ChemOLE Add-in for Mac controls ChemDraw, InDraw, Word, PowerPoint and Excel to edit chemical drawings locally and write them back to your document.",
     "locations": [
       "packaging/Info.plist"
     ],
     "info_key": "NSAppleEventsUsageDescription"
   },
   "installer.welcome.0": {
-    "zh": "ChemDraw Add-in for Mac",
-    "en": "ChemDraw Add-in for Mac",
+    "zh": "ChemOLE Add-in for Mac",
+    "en": "ChemOLE Add-in for Mac",
     "locations": [
       "packaging/Welcome.html"
     ],
@@ -2202,8 +2202,8 @@
     "element": "p"
   },
   "installer.conclusion.0": {
-    "zh": "完成ChemDraw Add-in for Mac安装",
-    "en": "ChemDraw Add-in for Mac Installation Complete",
+    "zh": "完成ChemOLE Add-in for Mac安装",
+    "en": "ChemOLE Add-in for Mac Installation Complete",
     "locations": [
       "packaging/Conclusion.html"
     ],
@@ -2265,8 +2265,8 @@
     "element": "p"
   },
   "fixed.product": {
-    "zh": "ChemDraw Add-in for Mac",
-    "en": "ChemDraw Add-in for Mac",
+    "zh": "ChemOLE Add-in for Mac",
+    "en": "ChemOLE Add-in for Mac",
     "locations": [
       "应用标题、菜单栏提示、Office功能区和安装器"
     ],
@@ -2353,8 +2353,8 @@
     "fixed": true
   },
   "fixed.installerTitle": {
-    "zh": "ChemDraw Add-in for Mac {0}",
-    "en": "ChemDraw Add-in for Mac {0}",
+    "zh": "ChemOLE Add-in for Mac {0}",
+    "en": "ChemOLE Add-in for Mac {0}",
     "locations": [
       "packaging/Distribution.xml：安装器标题"
     ],
@@ -2488,8 +2488,8 @@
     ]
   },
   "install.copyHint": {
-    "zh": "请将ChemDraw Add-in for Mac拖到磁盘映像旁的Applications文件夹，再打开应用完成首次设置。",
-    "en": "Drag ChemDraw Add-in for Mac into the Applications folder in the disk image, then open the installed app to complete first-run setup.",
+    "zh": "请将ChemOLE Add-in for Mac拖到磁盘映像旁的Applications文件夹，再打开应用完成首次设置。",
+    "en": "Drag ChemOLE Add-in for Mac into the Applications folder in the disk image, then open the installed app to complete first-run setup.",
     "locations": [
       "src/NativeApplication.swift"
     ]

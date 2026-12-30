@@ -39,21 +39,21 @@ cp "$PROJECT_DIR/LICENSE" "$CFM_APP/Contents/Resources/"
 cp -R "$PROJECT_DIR/packaging/en.lproj" "$PROJECT_DIR/packaging/zh-Hans.lproj" "$PROJECT_DIR/packaging/zh-Hant.lproj" "$CFM_APP/Contents/Resources/"
 cp "$PROJECT_DIR/build/branding/app.icns" "$CFM_APP/Contents/Resources/$CFM_ICON_NAME.icns"
 # Sign nested executables before the enclosing bundle, preserving their identifiers.
-/usr/bin/codesign --force --sign "$CFM_APP_SIGNING_ID" $CFM_SIGN_OPTIONS --identifier com.chemdraw_addin.mac.renderer --entitlements "$PROJECT_DIR/packaging/renderer-entitlements.plist" "$CFM_APP/Contents/Resources/build/chemdraw-renderer"
-/usr/bin/codesign --force --sign "$CFM_APP_SIGNING_ID" $CFM_SIGN_OPTIONS --identifier com.chemdraw_addin.mac.monitor --entitlements "$PROJECT_DIR/packaging/entitlements.plist" "$CFM_APP/Contents/Resources/build/event-monitor"
-/usr/bin/codesign --force --sign "$CFM_APP_SIGNING_ID" $CFM_SIGN_OPTIONS --identifier com.chemdraw_addin.mac.helper --entitlements "$PROJECT_DIR/packaging/entitlements.plist" "$CFM_APP/Contents/Resources/build/chemoffice"
-/usr/bin/codesign --force --sign "$CFM_APP_SIGNING_ID" $CFM_SIGN_OPTIONS --entitlements "$PROJECT_DIR/packaging/entitlements.plist" "$CFM_APP"
+/usr/bin/codesign --force --sign "$CFM_APP_SIGNING_ID" $CFM_SIGN_OPTIONS --identifier com.chemole_addin.mac.renderer --entitlements "$PROJECT_DIR/packaging/renderer-entitlements.plist" "$CFM_APP/Contents/Resources/build/chemdraw-renderer"
+/usr/bin/codesign --force --sign "$CFM_APP_SIGNING_ID" $CFM_SIGN_OPTIONS --identifier com.chemole_addin.mac.monitor --entitlements "$PROJECT_DIR/packaging/entitlements.plist" "$CFM_APP/Contents/Resources/build/event-monitor"
+/usr/bin/codesign --force --sign "$CFM_APP_SIGNING_ID" $CFM_SIGN_OPTIONS --identifier com.chemole_addin.mac.helper --entitlements "$PROJECT_DIR/packaging/entitlements.plist" "$CFM_APP/Contents/Resources/build/chemoffice"
+/usr/bin/codesign --force --sign "$CFM_APP_SIGNING_ID" $CFM_SIGN_OPTIONS --identifier com.chemole_addin.mac --entitlements "$PROJECT_DIR/packaging/entitlements.plist" "$CFM_APP"
 /usr/bin/codesign --verify --deep --strict "$CFM_APP"
 for CFM_BINARY in "$CFM_APP/Contents/MacOS/$CFM_EXECUTABLE" "$CFM_APP/Contents/Resources/build/chemoffice" "$CFM_APP/Contents/Resources/build/event-monitor" "$CFM_APP/Contents/Resources/build/chemdraw-renderer"; do
     if (( ! CFM_LOCAL_TEST )); then cfm_verify_developer_id_code "$CFM_BINARY"; fi
 done
 # A signed app is the installable unit. ZIP updates replace only this bundle;
 # the DMG's Applications shortcut provides a single drag for first installs.
-CFM_ARCHIVE="$PROJECT_DIR/dist/ChemDraw-Add-in-for-Mac-$CFM_VERSION-universal.zip"
-CFM_DISK_IMAGE="$PROJECT_DIR/dist/ChemDraw-Add-in-for-Mac-$CFM_VERSION-universal.dmg"
+CFM_ARCHIVE="$PROJECT_DIR/dist/ChemOLE-Add-in-for-Mac-$CFM_VERSION-universal.zip"
+CFM_DISK_IMAGE="$PROJECT_DIR/dist/ChemOLE-Add-in-for-Mac-$CFM_VERSION-universal.dmg"
 if (( CFM_LOCAL_TEST )); then
-    CFM_ARCHIVE="$PROJECT_DIR/dist/ChemDraw-Add-in-for-Mac-$CFM_VERSION-local-test-universal.zip"
-    CFM_DISK_IMAGE="$PROJECT_DIR/dist/ChemDraw-Add-in-for-Mac-$CFM_VERSION-local-test-universal.dmg"
+    CFM_ARCHIVE="$PROJECT_DIR/dist/ChemOLE-Add-in-for-Mac-$CFM_VERSION-local-test-universal.zip"
+    CFM_DISK_IMAGE="$PROJECT_DIR/dist/ChemOLE-Add-in-for-Mac-$CFM_VERSION-local-test-universal.dmg"
 fi
 /usr/bin/ditto -c -k --norsrc --keepParent "$CFM_APP" "$CFM_ARCHIVE"
 CFM_DMG_ROOT="$CFM_STAGE/disk-image"

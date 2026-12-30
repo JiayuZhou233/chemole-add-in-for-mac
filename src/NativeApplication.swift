@@ -4,14 +4,14 @@ import ApplicationServices
 
 final class SetupChecksView: NSView { override var isFlipped: Bool { true } }
 
-final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
+final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let root: URL
     let work: URL
     init(root:URL = Bundle.main.resourceURL!,work:URL? = nil) {
         self.root = root; self.work = work ?? NativePaths.work(root:root)
         super.init()
     }
-    let setupQueue = DispatchQueue(label:"ChemDraw Add-in for Mac installation checks")
+    let setupQueue = DispatchQueue(label:"ChemOLE Add-in for Mac installation checks")
     private var chemDrawInstallation = ChemDrawInstallationCheck() // Accessed only on setupQueue.
     private var verifiedHosts = Set<String>() // Accessed only on setupQueue.
     var setupStatus: NSTextField!
@@ -25,6 +25,12 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
     var setupRequested = false
     var mainWindow: NSWindow!
     var setupWindow: NSWindow!
+    var statusItem: NSStatusItem!
+    var statusMenu: NSMenu!
+    var statusSummaryItem: NSMenuItem!
+    var chemDrawMenuItem: NSMenuItem!
+    var inDrawMenuItem: NSMenuItem!
+    var loginMenuItem: NSMenuItem!
     var loginCheckbox: NSButton!
     var loginNote: NSTextField!
     var editorPopup: NSPopUpButton!
@@ -53,7 +59,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String
         return build.map { "v\(version) (\($0))" } ?? "v\(version)"
     }
-    var appName: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "ChemDraw Add-in for Mac" }
+    var appName: String { Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "ChemOLE Add-in for Mac" }
     var helperReady: Bool {
         guard let helper, helper.isRunning else { return false }
         return HelperStatus.read(work:work,expectedPID:helper.processIdentifier)?.phase == .ready
@@ -69,7 +75,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         withExtendedLifetime(delegate) { app.run() }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        buildApplicationMenu(); buildMainWindow(); buildSetupWindow()
+        buildApplicationMenu(); buildMainWindow(); buildSetupWindow(); buildStatusItem()
         if selfTest { runInterfaceSelfTest(); return }
         if preview {
             requirements = SetupRequirements(word:true,powerpoint:true,accessibility:true,applications:true)
@@ -157,33 +163,84 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         loginNote.textColor = .secondaryLabelColor
         stack.addArrangedSubview(loginNote); loginNote.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
     }
+    func buildStatusItem() {
+        let zh = L("native.016") == "退出"
+        statusItem = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
+        statusItem.button?.image = NativeMenuIcon.image(at:root.appendingPathComponent("assets/menu-bar-icon.png"))
+        statusItem.button?.toolTip = appName
+        statusMenu = NSMenu(title:appName)
+        statusMenu.delegate = self
+        statusMenu.autoenablesItems = false
+        statusSummaryItem = NSMenuItem(title:"\(L("native.077")) · v\(version)",action:nil,keyEquivalent:"")
+        statusSummaryItem.isEnabled = false
+        statusMenu.addItem(statusSummaryItem)
+        statusMenu.addItem(.separator())
+        chemDrawMenuItem = NSMenuItem(title:"",action:#selector(selectChemDrawEditor),keyEquivalent:"")
+        chemDrawMenuItem.target = self
+        statusMenu.addItem(chemDrawMenuItem)
+        inDrawMenuItem = NSMenuItem(title:"",action:#selector(selectInDrawEditor),keyEquivalent:"")
+        inDrawMenuItem.target = self
+        statusMenu.addItem(inDrawMenuItem)
+        statusMenu.addItem(.separator())
+        let setupItem = NSMenuItem(title:zh ? "设置与权限…" : "Setup & Permissions…",action:#selector(showSetup),keyEquivalent:"")
+        setupItem.target = self
+        statusMenu.addItem(setupItem)
+        let repairItem = NSMenuItem(title:zh ? "修复 Office 加载项…" : "Repair Office Add-in…",action:#selector(installAddins),keyEquivalent:"")
+        repairItem.target = self
+        statusMenu.addItem(repairItem)
+        loginMenuItem = NSMenuItem(title:L("native.029"),action:#selector(toggleLoginItemFromMenu),keyEquivalent:"")
+        loginMenuItem.target = self
+        statusMenu.addItem(loginMenuItem)
+        statusMenu.addItem(.separator())
+        let quitItem = NSMenuItem(title:zh ? "退出 \(appName)" : "Quit \(appName)",action:#selector(quitApp),keyEquivalent:"")
+        quitItem.target = self
+        statusMenu.addItem(quitItem)
+        statusItem.menu = statusMenu
+        updateEditorSelector()
+    }
+    func menuWillOpen(_ menu: NSMenu) {
+        if !preview && !selfTest { updateEditorSelector(); updateLoginState() }
+    }
     func updateEditorSelector() {
-        guard editorPopup != nil else { return }
         let zh = L("native.016") == "退出"
         let hasCD = !ChemDrawApplication.installed(kind:.chemdraw).isEmpty
         let hasID = !ChemDrawApplication.installed(kind:.indraw).isEmpty
-        let items: [(EditorPreference, String)] = [
-            (.chemdraw, hasCD
-                ? (zh ? "ChemDraw（CDX 用 ChemDraw，INT 用 InDraw）" : "ChemDraw (CDX -> ChemDraw, INT -> InDraw)")
-                : (zh ? "ChemDraw（未安装；将回退至 InDraw）" : "ChemDraw (Not installed; falls back to InDraw)")),
-            (.indraw, hasID
-                ? (zh ? "InDraw（始终用 InDraw 打开全部结构）" : "InDraw (Always use InDraw for all structures)")
-                : (zh ? "InDraw（未安装）" : "InDraw (Not installed)"))
-        ]
-        editorPopup.removeAllItems()
-        for (pref, title) in items {
-            editorPopup.addItem(withTitle:title)
-            editorPopup.lastItem?.representedObject = pref.rawValue
-        }
+        let cdTitle = hasCD
+            ? (zh ? "ChemDraw（CDX → ChemDraw，INT → InDraw）" : "ChemDraw (CDX -> ChemDraw, INT -> InDraw)")
+            : (zh ? "ChemDraw（未安装；将回退至 InDraw）" : "ChemDraw (Not installed; falls back to InDraw)")
+        let idTitle = hasID
+            ? (zh ? "InDraw（始终用 InDraw）" : "InDraw (Always use InDraw)")
+            : (zh ? "InDraw（未安装）" : "InDraw (Not installed)")
         let current = EditorPreference.load(work:work)
-        if let idx = items.firstIndex(where:{ $0.0 == current }) { editorPopup.selectItem(at:idx) }
-        else { editorPopup.selectItem(at:0) }
+        if editorPopup != nil {
+            let items: [(EditorPreference, String)] = [(.chemdraw, cdTitle), (.indraw, idTitle)]
+            editorPopup.removeAllItems()
+            for (pref, title) in items {
+                editorPopup.addItem(withTitle:title)
+                editorPopup.lastItem?.representedObject = pref.rawValue
+            }
+            if let idx = items.firstIndex(where:{ $0.0 == current }) { editorPopup.selectItem(at:idx) }
+            else { editorPopup.selectItem(at:0) }
+        }
+        if chemDrawMenuItem != nil && inDrawMenuItem != nil {
+            chemDrawMenuItem.title = cdTitle
+            chemDrawMenuItem.state = current == .chemdraw ? .on : .off
+            chemDrawMenuItem.isEnabled = true
+            inDrawMenuItem.title = idTitle
+            inDrawMenuItem.state = current == .indraw ? .on : .off
+            inDrawMenuItem.isEnabled = hasID || current == .indraw
+        }
     }
+    private func applyEditorPreference(_ pref: EditorPreference) {
+        do { try pref.save(work:work); updateEditorSelector() }
+        catch { alert(L("native.048"),error.localizedDescription) }
+    }
+    @objc func selectChemDrawEditor() { applyEditorPreference(.chemdraw) }
+    @objc func selectInDrawEditor() { applyEditorPreference(.indraw) }
     @objc func changeEditorPreference() {
         guard let raw = editorPopup.selectedItem?.representedObject as? String,
               let pref = EditorPreference(rawValue:raw) else { return }
-        do { try pref.save(work:work) }
-        catch { alert(L("native.048"),error.localizedDescription) }
+        applyEditorPreference(pref)
     }
     func buildSetupWindow() {
         setupWindow = window(L("native.031"),width:840,height:700)
@@ -225,8 +282,8 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
     }
     var backgroundRunNote: String {
         L("native.016") == "退出"
-            ? "关闭窗口后继续在后台运行；需要修改设置或退出时，从“应用程序”或聚焦搜索重新打开即可。"
-            : "Runs in the background after closing the window. Reopen from Applications or Spotlight to adjust settings or quit."
+            ? "关闭窗口后继续在后台运行；可通过菜单栏图标快速切换编辑器、管理设置或退出，也可从“应用程序”或聚焦搜索重新打开此窗口。"
+            : "Runs in the background after closing the window. Use the menu bar icon to switch editors, open settings, or quit, or reopen from Applications or Spotlight."
     }
     @objc func showMain() {
         if !preview && !selfTest { updateLoginState(); updateEditorSelector() }
@@ -244,10 +301,19 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         loginCheckbox.allowsMixedState = state == .requiresApproval
         loginCheckbox.state = state == .enabled ? .on : state == .requiresApproval ? .mixed : .off
         loginNote.stringValue = state == .requiresApproval ? L("native.046") : backgroundRunNote
+        if loginMenuItem != nil {
+            loginMenuItem.state = state == .enabled ? .on : state == .requiresApproval ? .mixed : .off
+        }
     }
     @objc func toggleLoginItem() {
         guard !preview && !selfTest else { loginCheckbox.state = .off; return }
-        let enabled = loginCheckbox.state != .off
+        setLoginItemEnabled(loginCheckbox.state != .off)
+    }
+    @objc func toggleLoginItemFromMenu() {
+        guard !preview && !selfTest else { return }
+        setLoginItemEnabled(loginItem.state != .enabled)
+    }
+    private func setLoginItemEnabled(_ enabled:Bool) {
         do {
             try loginItem.setEnabled(enabled); updateLoginState()
             if enabled && loginItem.state == .requiresApproval { loginItem.openApprovalSettings() }
@@ -268,6 +334,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             else { setDetail("helper",L("native.075"),complete:true); message = L("native.076") }
         } else { setDetail("helper",helperMessage,complete:false); message = startup.wantsRunning ? L("native.077") : L("native.078") }
         setupStatus.stringValue = "\(message) · v\(version)"
+        statusSummaryItem?.title = "\(message) · v\(version)"
     }
     func runInterfaceSelfTest() {
         func buttons(_ view:NSView) -> [NSButton] {
@@ -280,13 +347,16 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         setDetail("accessibility",L("native.014"),complete:true)
         renderSetup(ready:true)
         func texts(_ view:NSView) -> [String] { (view as? NSTextField).map { [$0.stringValue] } ?? view.subviews.flatMap { texts($0) } }
+        let menuActions = statusMenu.items.compactMap(\.action)
         var valid = !texts(mainWindow.contentView!).contains { $0.contains(L("native.076")) || $0.contains("v"+version) }
             && buttons(mainWindow.contentView!).map(\.title) == expectedMain
+            && statusItem != nil && statusMenu.items.count == 10
+            && menuActions == [#selector(selectChemDrawEditor), #selector(selectInDrawEditor), #selector(showSetup), #selector(installAddins), #selector(toggleLoginItemFromMenu), #selector(quitApp)]
             && details.count == 5 && buttons(setupWindow.contentView!).count == 6
             && initiallyBlocked && finishButton.isEnabled && NSApp.activationPolicy() == .accessory
             && Bundle.main.object(forInfoDictionaryKey:"LSUIElement") as? Bool == true
             && configurationButtons.allSatisfy { $0.target === self && $0.action != nil && responds(to:$0.action!) }
-            && ["build/chemoffice","build/event-monitor","office/addin/manifest.xml","assets/demo.cdxml","assets/banner.svg"].allSatisfy { FileManager.default.fileExists(atPath:root.appendingPathComponent($0).path) }
+            && ["build/chemoffice","build/event-monitor","office/addin/manifest.xml","assets/demo.cdxml","assets/banner.svg","assets/menu-bar-icon.png"].allSatisfy { FileManager.default.fileExists(atPath:root.appendingPathComponent($0).path) }
             && !mainWindow.contentView!.subviews.flatMap(\.subviews).contains { $0.identifier?.rawValue == "brand-banner" }
         var failure = HelperActivity()
         failure.operation = "save"; failure.error = "Test write-back failure"; failure.editing = true
@@ -310,7 +380,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
                 }
             } catch { valid = false; print("FAIL UI snapshots: \(error)") }
         }
-        print(valid ? "PASS background startup, three main actions (setup/repair/quit), no menu bar icon, no update UI, login checkbox, five setup checks and completion gate" : "FAIL native app interface self-test")
+        print(valid ? "PASS menu bar icon with quick editor switcher, setup/repair/login/quit actions, no update UI, main window reachable on reopen" : "FAIL native app interface self-test")
         exit(valid ? 0 : 1)
     }
     func refreshSetup(force:Bool = false) {

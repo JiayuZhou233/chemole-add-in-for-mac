@@ -216,7 +216,7 @@ class NativeMonitorRuntime {
             if args.first == "run" {
                 try? HelperStatus(pid:getpid(),monitorPID:nil,phase:.failed,message:error.localizedDescription).write(work:NativePaths.work(root:root))
             }
-            FileHandle.standardError.write(Data(("ChemDraw Add-in for Mac: "+error.localizedDescription+"\n").utf8)); exit(1)
+            FileHandle.standardError.write(Data(("ChemOLE Add-in for Mac: "+error.localizedDescription+"\n").utf8)); exit(1)
         }
     }
     static func exportOLE(root:URL,arguments args:[String]) throws {

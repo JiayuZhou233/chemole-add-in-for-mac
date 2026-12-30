@@ -23,8 +23,8 @@ enum EditorPreference: String, Codable, Equatable, CaseIterable {
     static func load(work: URL) -> EditorPreference {
         guard let data = try? Data(contentsOf: file(work: work)),
               let stored = try? JSONDecoder().decode(Stored.self, from: data),
-              let value = EditorPreference(rawValue: stored.preferredEditor) else { return .auto }
-        return value
+              let value = EditorPreference(rawValue: stored.preferredEditor) else { return .chemdraw }
+        return value == .auto ? .chemdraw : value
     }
 
     func save(work: URL) throws {

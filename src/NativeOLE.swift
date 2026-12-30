@@ -113,6 +113,11 @@ struct CompoundFile {
     func chemdrawSource() throws -> Data { try chemdrawObject().source }
     func chemdrawObject() throws -> (source:Data,programID:String) {
         let streams = try rootStreams()
+        let rootCLSID = directories[0].subdata(in:80..<96)
+        if rootCLSID == ChemDrawOLE.inDrawClassID, let contents = streams["Contents"] {
+            let source = try ChemDrawOLE.parseInDrawContents(try read(contents))
+            return (source, ChemDrawOLE.inDrawProgramID)
+        }
         guard let metadata = streams["\u{1}CompObj"] else { throw UnsupportedChemDrawOLE() }
         let comp = try read(metadata)
         guard let programID = ChemDrawOLE.programID(in:comp) else { throw UnsupportedChemDrawOLE() }
@@ -192,11 +197,125 @@ enum ChemDrawOLE {
     static let objectType = NSPasteboard.PasteboardType("com.microsoft.Embedded-Object")
     static let descriptorType = NSPasteboard.PasteboardType("com.microsoft.Object-Descriptor")
     static let classID = Data([0x21,0x6d,0xba,0x41,0x2e,0xa0,0xce,0x11,0x8f,0xd9,0x00,0x20,0xaf,0xd1,0xf2,0x0c])
+    static let inDrawClassID = Data([0x05,0x90,0xbb,0x6c,0x30,0x92,0x02,0x49,0x95,0xba,0x7d,0xb0,0x73,0x73,0x73,0x39])
+    static let inDrawProgramID = "MDLDraw.Document.1"
     // Windows ChemDraw 64-bit uses the same CLSID and CDX stream, but a
-    // different ProgID. Keep the package and the original CompObj in sync.
-    private static let programPrefixes = ["ChemDraw.Document.","ChemDraw_x64.Document."]
+    // different ProgID. Windows InDraw uses MDLDraw.Document.1 with Root CLSID
+    // {6CBB9005-9230-4902-95BA-7DB073737339} and a chunked "Contents" stream.
+    private static let programPrefixes = ["ChemDraw.Document.","ChemDraw_x64.Document.","MDLDraw.Document."]
     static func mayContainProgramID(_ data:Data) -> Bool {
-        programPrefixes.contains { data.range(of:Data($0.utf8)) != nil }
+        data.range(of:inDrawClassID) != nil || programPrefixes.contains { data.range(of:Data($0.utf8)) != nil }
+    }
+    static func parseInDrawContents(_ data:Data) throws -> Data {
+        var pos = 0
+        var chunks = [Data]()
+        for _ in 0..<3 {
+            guard pos + 4 <= data.count else { throw ChemOfficeError(L("ole.cdx")) }
+            let len = try data.integer(pos,4); pos += 4
+            guard len >= 0 && pos + len <= data.count else { throw ChemOfficeError(L("ole.cdx")) }
+            chunks.append(data.subdata(in:pos..<pos+len))
+            pos += len
+        }
+        if chunks.count >= 2 && isInDrawIntSource(chunks[1]) {
+            try validateSource(chunks[1])
+            return chunks[1]
+        }
+        if let first = chunks.first, first.starts(with:Data("CDIF\0VjCD0100".utf8)) {
+            let cdx = Data(first.dropFirst(5))
+            try validateSource(cdx)
+            return cdx
+        }
+        throw ChemOfficeError(L("ole.cdx"))
+    }
+    private static func minimalEMF(widthPx:Int, heightPx:Int, widthMM:Int, heightMM:Int) -> Data {
+        // Minimal valid 108-byte Windows EMF (88-byte EMR_HEADER + 20-byte EMR_EOF).
+        let w = max(1, widthPx), h = max(1, heightPx)
+        let mmW = max(1, widthMM), mmH = max(1, heightMM)
+        var emf = Data()
+        emf.appendLE(1)          // EMR_HEADER
+        emf.appendLE(88)         // nSize
+        // rclBounds (left, top, right, bottom)
+        for v in [0, 0, w, h] { emf.appendLE(v) }
+        // rclFrame in 0.01mm (HIMETRIC)
+        for v in [0, 0, mmW, mmH] { emf.appendLE(v) }
+        emf.appendLE(0x464D4520) // " EMF" signature
+        emf.appendLE(0x00010000) // version
+        emf.appendLE(108)        // total bytes
+        emf.appendLE(2)          // records (HEADER + EOF)
+        emf.appendLE(1, count:2) // handles
+        emf.appendLE(0, count:2) // reserved
+        emf.appendLE(0)          // nDescription
+        emf.appendLE(0)          // offDescription
+        emf.appendLE(0)          // nPalEntries
+        // szlDevice (px) and szlMillimeters (mm)
+        for v in [1920, 1080, 508, 286] { emf.appendLE(v) }
+        // EMR_EOF (20 bytes)
+        emf.appendLE(14)         // EMR_EOF
+        emf.appendLE(20)         // nSize
+        emf.appendLE(0)          // nPalEntries
+        emf.appendLE(16)         // offPalEntries
+        emf.appendLE(20)         // nSizeLast
+        return emf
+    }
+    static func createInDrawOLE(source:Data, preview:Data, original:Data? = nil) throws -> Data {
+        try validateSource(source)
+        try require(isInDrawIntSource(source), L("ole.cdx"))
+        let bitmap = try renderImage(preview)
+        let hmW = max(100, Int((Double(bitmap.pixelsWide) * 2540.0 / 300.0).rounded()))
+        let hmH = max(100, Int((Double(bitmap.pixelsHigh) * 2540.0 / 300.0).rounded()))
+        let emf = minimalEMF(widthPx: bitmap.pixelsWide, heightPx: bitmap.pixelsHigh, widthMM: hmW, heightMM: hmH)
+        var contents = Data()
+        // Chunk 0: empty CDX slot (prevents stale geometry when editing .int)
+        contents.appendLE(0)
+        // Chunk 1: .int payload (compressed or plain text)
+        contents.appendLE(source.count)
+        contents.append(source)
+        // Chunk 2: valid minimal EMF placeholder (OOXML uses media/chemdraw.png + .svg)
+        contents.appendLE(emf.count)
+        contents.append(emf)
+        // 12-byte InDraw footer: flags (0x0e00 = 3584) + HIMETRIC width/height
+        contents.appendLE(0x0e00)
+        contents.appendLE(hmW)
+        contents.appendLE(hmH)
+
+        let storage: CompoundFile
+        if let original, let parsed = try? CompoundFile(original),
+           parsed.directories[0].subdata(in:80..<96) == inDrawClassID,
+           (try? parsed.rootStreams())?["Contents"] != nil {
+            storage = parsed
+        } else {
+            var header = Data(count:512)
+            header.replaceSubrange(0..<8,with:[0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1])
+            for (offset,value) in [(24,0x3e),(26,3),(28,0xfffe),(30,9),(32,6)] { header.putLE(value,at:offset,count:2) }
+            for (offset,value) in [(44,1),(48,0),(56,4096),(60,CompoundFile.end),(68,CompoundFile.end)] { header.putLE(value,at:offset) }
+            for i in 0..<109 { header.putLE(i == 0 ? 2 : CompoundFile.free,at:76+i*4) }
+            var directory = Data()
+            let names = ["Root Entry","Contents","\u{1}Ole"]
+            for (i,name) in names.enumerated() {
+                var entry = Data(count:128), text = name.data(using:.utf16LittleEndian)!
+                text.append(contentsOf:[0,0]); entry.replaceSubrange(0..<text.count,with:text)
+                entry.putLE(text.count,at:64,count:2); entry[66] = i == 0 ? 5 : 2; entry[67] = 1
+                for j in [68,72,76] { entry.putLE(CompoundFile.free,at:j) }
+                if i == 0 { entry.putLE(2,at:76); entry.replaceSubrange(80..<96,with:inDrawClassID) }
+                if i == 2 { entry.putLE(1,at:72) }
+                entry.putLE(CompoundFile.end,at:116); directory.append(entry)
+            }
+            directory.append(Data(count:1024-directory.count))
+            var fat = Data(); for value in [1,CompoundFile.end,0xfffffffd] { fat.appendLE(value) }
+            while fat.count < 512 { fat.appendLE(CompoundFile.free) }
+            storage = try CompoundFile(header+directory+fat)
+        }
+        let streams = try storage.rootStreams()
+        var replacements = [Int:Data]()
+        replacements[streams["Contents"]!] = contents
+        if let oleIdx = streams["\u{1}Ole"], original == nil {
+            var ole = Data()
+            for value in [0x02000001, 8, 0, 0, 0] { ole.appendLE(value) }
+            replacements[oleIdx] = ole
+        }
+        let result = try storage.replacing(replacements)
+        try require(try CompoundFile(result).chemdrawSource() == source, L("ole.storage"))
+        return result
     }
     private static func supportsProgramID(_ value:String) -> Bool {
         guard let prefix = programPrefixes.first(where:{ value.hasPrefix($0) }) else { return false }
@@ -313,6 +432,9 @@ enum ChemDrawOLE {
     }
     static func create(source:Data, preview:Data, original:Data? = nil) throws -> Data {
         try validateSource(source)
+        if isInDrawIntSource(source) {
+            return try createInDrawOLE(source:source, preview:preview, original:original)
+        }
         try require(source.starts(with:Data("VjCD0100".utf8)),L("ole.cdx"))
         let storage:CompoundFile
         if let original { storage = try CompoundFile(original); _ = try storage.chemdrawSource() }
@@ -468,12 +590,13 @@ enum ChemDrawOLE {
         var parts = [String:Data]()
         for name in archive.entries.keys { parts[name] = try archive.read(name) }
         let width = 5080000, height = Int(Double(width) * (try svgAspect(vector)))
+        let oleDisplayName = programID == inDrawProgramID ? "InDraw Object" : "CS ChemDraw Drawing"
         let frame = """
         <p:graphicFrame xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
         <p:nvGraphicFramePr><p:cNvPr id="2" name="\(marker)"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>
         <p:xfrm><a:off x="0" y="0"/><a:ext cx="\(width)" cy="\(height)"/></p:xfrm>
         <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">
-        <p:oleObj name="CS ChemDraw Drawing" r:id="rIdCFMOLE" imgW="\(width)" imgH="\(height)" progId="\(programID)"><p:embed/>
+        <p:oleObj name="\(oleDisplayName)" r:id="rIdCFMOLE" imgW="\(width)" imgH="\(height)" progId="\(programID)"><p:embed/>
         <p:pic><p:nvPicPr><p:cNvPr id="0" name=""/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>
         <p:blipFill><a:blip r:embed="rIdCFMPNG"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}"><asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rIdCFMSVG"/></a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></p:blipFill>
         <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="\(width)" cy="\(height)"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>

@@ -144,7 +144,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             let entry = button(title,action); actions.addArrangedSubview(entry)
         }
         stack.addArrangedSubview(actions); actions.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
-        let editorLabel = label(L("native.016") == "退出" ? "默认结构式编辑器（编辑 CDX）" : "Default editor (for CDX)")
+        let editorLabel = label(L("native.016") == "退出" ? "结构式编辑软件" : "Structure editor")
         editorPopup = NSPopUpButton(frame:.zero,pullsDown:false)
         editorPopup.target = self; editorPopup.action = #selector(changeEditorPreference)
         updateEditorSelector()
@@ -163,9 +163,12 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         let hasCD = !ChemDrawApplication.installed(kind:.chemdraw).isEmpty
         let hasID = !ChemDrawApplication.installed(kind:.indraw).isEmpty
         let items: [(EditorPreference, String)] = [
-            (.auto, zh ? "自动（优先 ChemDraw）" : "Auto (Prefer ChemDraw)"),
-            (.chemdraw, hasCD ? "ChemDraw" : (zh ? "ChemDraw（未安装）" : "ChemDraw (Not installed)")),
-            (.indraw, hasID ? "InDraw" : (zh ? "InDraw（未安装）" : "InDraw (Not installed)"))
+            (.chemdraw, hasCD
+                ? (zh ? "ChemDraw（CDX 用 ChemDraw，INT 用 InDraw）" : "ChemDraw (CDX -> ChemDraw, INT -> InDraw)")
+                : (zh ? "ChemDraw（未安装；将回退至 InDraw）" : "ChemDraw (Not installed; falls back to InDraw)")),
+            (.indraw, hasID
+                ? (zh ? "InDraw（始终用 InDraw 打开全部结构）" : "InDraw (Always use InDraw for all structures)")
+                : (zh ? "InDraw（未安装）" : "InDraw (Not installed)"))
         ]
         editorPopup.removeAllItems()
         for (pref, title) in items {
@@ -174,6 +177,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         }
         let current = EditorPreference.load(work:work)
         if let idx = items.firstIndex(where:{ $0.0 == current }) { editorPopup.selectItem(at:idx) }
+        else { editorPopup.selectItem(at:0) }
     }
     @objc func changeEditorPreference() {
         guard let raw = editorPopup.selectedItem?.representedObject as? String,

@@ -179,7 +179,7 @@ class NativeBridge {
         try expected.write(to:snapshot.appendingPathComponent("preview.png"))
         try carrier.svg.write(to:snapshot.appendingPathComponent("figure.svg"))
         let marker = try cacheFigure(carrier.svg)
-        if automation.supportsNativeOLE(in:host) && automation.supportsNativeOLEWrite && source.starts(with:Data("VjCD0100".utf8)) {
+        if automation.supportsNativeOLE(in:host) && automation.supportsNativeOLEWrite && (source.starts(with:Data("VjCD0100".utf8)) || isInDrawIntSource(source)) {
             let object = try ChemDrawOLE.create(source:source,preview:expected)
             try automation.transferOLE("ole-insert",arguments:[document,id,marker,String(try svgAspect(carrier.svg))],object:object,vector:vector,host:host)
         } else {
@@ -378,7 +378,7 @@ class NativeBridge {
             let expected = try Data(contentsOf:image)
             try require(expected.starts(with:[137,80,78,71,13,10,26,10]),L("native.142"))
             let newTag = try encodeSource(source,id:current.id)
-            let nativeOLE = automation.supportsNativeOLE(in:current.host) && automation.supportsNativeOLEWrite && source.starts(with:Data("VjCD0100".utf8))
+            let nativeOLE = automation.supportsNativeOLE(in:current.host) && automation.supportsNativeOLEWrite && (source.starts(with:Data("VjCD0100".utf8)) || isInDrawIntSource(source))
             let original: Data?
             if nativeOLE, current.host == "powerpoint", let slideID = current.powerPointSlideID {
                 original = try automation.capturePowerPointUpdate(current.document,target:current.id,slideID:slideID)

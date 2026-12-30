@@ -29,6 +29,8 @@ static void validateCode(NSURL *url) {
     require(status == errSecSuccess, [NSString stringWithFormat:@"ChemDraw preview component failed signature validation (%d): %@", (int)status, url.lastPathComponent]);
 }
 
+static void *gSDKHandle = nullptr;
+
 static void loadApplication(NSString *application) {
     NSURL *app = [NSURL fileURLWithPath:application isDirectory:YES];
     validateCode(app);
@@ -45,6 +47,7 @@ static void loadApplication(NSString *application) {
         const char *reason = sdk ? nullptr : dlerror();
         require(sdk != nullptr, reason ? @(reason) : @"Could not load ChemDraw preview components");
     }
+    gSDKHandle = sdk;
     // The installed Quick Look SDK initialises its own font, preference and
     // chemistry services. This exported function returns a context pointer;
     // no C++ object layouts or return-value conventions are reproduced here.
@@ -88,6 +91,58 @@ static NSData *render(NSString *source) {
     return pdf;
 }
 
+static NSData *convertToCDX(NSString *source) {
+    require(gSDKHandle != nullptr, @"ChemDraw SDK is not loaded");
+    NSError *error = nil;
+    NSURL *url = [NSURL fileURLWithPath:source];
+    NSData *input = [NSData dataWithContentsOfURL:url options:NSDataReadingMappedIfSafe error:&error];
+    require(input != nil && input.length > 0 && input.length <= 48 * 1024 * 1024,
+            error.localizedDescription ?: @"The captured ChemDraw source is empty or too large");
+    bool alreadyCDX = input.length >= 8 && memcmp(input.bytes, "VjCD0100", 8) == 0;
+    if (alreadyCDX) return input;
+    NSString *cdxml = [[NSString alloc] initWithData:input encoding:NSUTF8StringEncoding];
+    require(cdxml != nil && cdxml.length > 0, @"Invalid UTF-8 CDXML source");
+
+    using NewDrawingFn = void *(*)();
+    using DeleteDrawingFn = void (*)(void *);
+    using SetCDXMLFn = void (*)(void *, const char *);
+    using UpcastFn = void *(*)(void *);
+    using GetCDXFn = void *(*)(void *);
+    using GetBytesFn = const void *(*)(void *);
+    using GetSizeFn = size_t (*)(void *);
+    using DeleteDataFn = void (*)(void *);
+
+    auto newDrawing = reinterpret_cast<NewDrawingFn>(dlsym(gSDKHandle, "CSharp_PerkinElmer_new_Drawing"));
+    auto deleteDrawing = reinterpret_cast<DeleteDrawingFn>(dlsym(gSDKHandle, "CSharp_PerkinElmer_delete_Drawing"));
+    auto setCDXML = reinterpret_cast<SetCDXMLFn>(dlsym(gSDKHandle, "CSharp_PerkinElmer_Drawing_SetCDXML"));
+    auto upcast = reinterpret_cast<UpcastFn>(dlsym(gSDKHandle, "CSharp_PerkinElmer_Drawing_SWIGUpcast"));
+    auto getCDX = reinterpret_cast<GetCDXFn>(dlsym(gSDKHandle, "CSharp_PerkinElmer_Object_GetCDX"));
+    auto getBytes = reinterpret_cast<GetBytesFn>(dlsym(gSDKHandle, "CSharp_PerkinElmer_Data_GetBytes"));
+    auto getSize = reinterpret_cast<GetSizeFn>(dlsym(gSDKHandle, "CSharp_PerkinElmer_Data_GetSize"));
+    auto deleteData = reinterpret_cast<DeleteDataFn>(dlsym(gSDKHandle, "CSharp_PerkinElmer_delete_Data"));
+    require(newDrawing && deleteDrawing && setCDXML && upcast && getCDX && getBytes && getSize && deleteData,
+            @"This ChemDraw SDK has no CDXML-to-CDX conversion entry points");
+
+    void *drawing = newDrawing();
+    require(drawing != nullptr, @"ChemDraw could not allocate a drawing for CDX conversion");
+    void *dataObj = nullptr;
+    @try {
+        setCDXML(drawing, cdxml.UTF8String);
+        void *object = upcast(drawing);
+        require(object != nullptr, @"ChemDraw could not upcast drawing");
+        dataObj = getCDX(object);
+        require(dataObj != nullptr, @"ChemDraw could not export CDX bytes");
+        const void *bytes = getBytes(dataObj);
+        size_t size = getSize(dataObj);
+        require(bytes != nullptr && size >= 30 && size <= 8 * 1024 * 1024 && memcmp(bytes, "VjCD0100", 8) == 0,
+                @"ChemDraw returned an invalid CDX conversion");
+        return [NSData dataWithBytes:bytes length:size];
+    } @finally {
+        if (dataObj) deleteData(dataObj);
+        deleteDrawing(drawing);
+    }
+}
+
 // A private, pipe-only worker keeps the validated SDK and its font services
 // warm. Requests use immutable snapshot paths; no live editor is opened.
 static void writeFrame(NSData *data) {
@@ -116,9 +171,16 @@ static int serve(NSString *application, NSString *warmup) {
                 @try {
                     require(length <= 65536, @"Invalid preview request");
                     NSData *request = [NSData dataWithBytes:line length:(NSUInteger)length];
-                    id path = [NSJSONSerialization JSONObjectWithData:request options:NSJSONReadingFragmentsAllowed error:nil];
-                    require([path isKindOfClass:NSString.class], @"Invalid preview path");
-                    writeFrame(render(path));
+                    id payload = [NSJSONSerialization JSONObjectWithData:request options:NSJSONReadingFragmentsAllowed error:nil];
+                    if ([payload isKindOfClass:NSString.class]) {
+                        writeFrame(render(payload));
+                    } else if ([payload isKindOfClass:NSDictionary.class] &&
+                               [payload[@"op"] isEqual:@"cdx"] &&
+                               [payload[@"path"] isKindOfClass:NSString.class]) {
+                        writeFrame(convertToCDX(payload[@"path"]));
+                    } else {
+                        require(false, @"Invalid preview path");
+                    }
                 } @catch (NSException *exception) {
                     throw std::runtime_error(exception.reason.UTF8String ?: "ChemDraw preview exception");
                 }
@@ -138,8 +200,14 @@ int main(int argc, const char **argv) {
         alarm(20);
         try {
             @try {
-                require(argc == 3 || (argc == 4 && strcmp(argv[1], "--server") == 0), @"Usage: chemdraw-renderer application-path captured-source-path");
+                require(argc == 3 || (argc == 4 && (strcmp(argv[1], "--server") == 0 || strcmp(argv[1], "--cdx") == 0)),
+                        @"Usage: chemdraw-renderer [--server|--cdx] application-path captured-source-path");
                 if (strcmp(argv[1], "--server") == 0) return serve(@(argv[2]), argc == 4 ? @(argv[3]) : nil);
+                if (strcmp(argv[1], "--cdx") == 0) {
+                    loadApplication(@(argv[2]));
+                    [NSFileHandle.fileHandleWithStandardOutput writeData:convertToCDX(@(argv[3]))];
+                    return 0;
+                }
                 loadApplication(@(argv[1]));
                 [NSFileHandle.fileHandleWithStandardOutput writeData:render(@(argv[2]))];
                 return 0;

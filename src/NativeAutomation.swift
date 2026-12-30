@@ -43,6 +43,8 @@ protocol ChemistryAutomation: AnyObject {
     func supportsNativeOLE(in host:String) -> Bool
     func captureOLE(_ document:String,target:String,host:String) throws -> Data
     func captureEditableOLE(_ document:String,target:String,host:String) throws -> Data?
+    func captureEditablePDF(_ document:String,target:String,host:String) throws -> Data?
+    func convertCDXMLToCDX(_ source:URL) -> Data?
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data,host:String) throws -> [String:Any]?
@@ -81,6 +83,8 @@ extension ChemistryAutomation {
     func captureEditableOLE(_ document:String,target:String,host:String) throws -> Data? {
         try office("ole-kind",host,[document,target]) == "ole" ? captureOLE(document,target:target,host:host) : nil
     }
+    func captureEditablePDF(_ document:String,target:String,host:String) throws -> Data? { nil }
+    func convertCDXMLToCDX(_ source:URL) -> Data? { nil }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector) }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host) }
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data,host:String) throws -> [String:Any]? { try verifiedOLETransfer(document,id:id,source:source,expected:expected) }
@@ -309,6 +313,46 @@ class NativeAutomation: ChemistryAutomation {
             let result = try office("ole-capture",host,[document,target])
             if result == "picture" { return nil }
             return try clipboardOLE()
+        }
+    }
+    func captureEditablePDF(_ document:String,target:String,host:String) throws -> Data? {
+        guard ["powerpoint","word"].contains(host) else { return nil }
+        return try withClipboard {
+            let board = NSPasteboard.general
+            board.clearContents()
+            let result = try office("pdf-capture",host,[document,target])
+            guard result == "copied" else { return nil }
+            for pdfType in ["com.adobe.pdf","public.pdf","Apple PDF pasteboard type"] {
+                if let pdf = board.data(forType:NSPasteboard.PasteboardType(pdfType)),
+                   let extracted = extractEmbeddedChemistryFromPDF(pdf) {
+                    return extracted
+                }
+            }
+            for cdxType in ["com.revvity.chemdraw.cdx-clipboard","com.perkinelmer.chemdraw.cdx-clipboard","com.cambridgesoft.chemdraw.cdx-clipboard","CorePasteboardFlavorType 0x43444946"] {
+                if let data = board.data(forType:NSPasteboard.PasteboardType(cdxType)),
+                   data.starts(with:Data("VjCD0100".utf8)), (try? validateSource(data)) != nil {
+                    return data
+                }
+            }
+            for intType in ["com.integle.indraw.int","application/vnd.integle.indraw.int"] {
+                if let data = board.data(forType:NSPasteboard.PasteboardType(intType)),
+                   isInDrawIntSource(data), (try? validateSource(data)) != nil {
+                    return data
+                }
+            }
+            return nil
+        }
+    }
+    func convertCDXMLToCDX(_ source:URL) -> Data? {
+        guard let chemDraw = ChemDrawApplication.installed(kind:.chemdraw).first(where:{ windowlessPDFSDK($0) != nil }) else { return nil }
+        do {
+            let worker = try warmPDFRenderer(chemDraw)
+            let data = try worker.convertCDX(source)
+            guard data.starts(with:Data("VjCD0100".utf8)), (try? validateSource(data)) != nil else { return nil }
+            return data
+        } catch {
+            pdfWorker = nil; pdfWorkerApplication = nil
+            return nil
         }
     }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws {
@@ -990,13 +1034,18 @@ private final class WarmPDFRenderer {
         return try readExactly(length)
     }
     func render(_ source:URL) throws -> Data {
+        try request(JSONSerialization.data(withJSONObject:source.path,options:.fragmentsAllowed))
+    }
+    func convertCDX(_ source:URL) throws -> Data {
+        try request(JSONSerialization.data(withJSONObject:["op":"cdx","path":source.path]))
+    }
+    private func request(_ payload:Data) throws -> Data {
         let timer = DispatchSource.makeTimerSource()
         timer.schedule(deadline:.now()+25)
         let child = process
         timer.setEventHandler { if child.isRunning { child.terminate() } }
         timer.resume(); defer { timer.cancel() }
-        let request = try JSONSerialization.data(withJSONObject:source.path,options:.fragmentsAllowed)
-        do { try input.fileHandleForWriting.write(contentsOf:request+Data([10])) }
+        do { try input.fileHandleForWriting.write(contentsOf:payload+Data([10])) }
         catch { throw failure(error) }
         let data = try frame()
         if data.isEmpty {

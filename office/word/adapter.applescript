@@ -126,8 +126,11 @@ on findFigure(d, targetText)
         repeat with pictureIndex from 1 to count inline shapes of d
             set pic to inline shape pictureIndex of d
             set tagText to alternative text of pic
-            set rawTag to "ChemOffice OLE Selection:" & (start of content of text object of pic as string)
-            if tagText is targetText or my matchesSource(tagText, targetText) or rawTag is targetText then set end of matches to pictureIndex as integer
+            if tagText is missing value then set tagText to ""
+            set startPos to start of content of text object of pic as string
+            set rawTag to "ChemOffice OLE Selection:" & startPos
+            set rawPDFTag to "ChemOffice PDF Selection:" & startPos
+            if tagText is targetText or my matchesSource(tagText, targetText) or rawTag is targetText or (inline shape type of pic is inline shape picture and rawPDFTag is targetText) then set end of matches to pictureIndex as integer
         end repeat
         if (count matches) is not 1 then error "Expected exactly one matching Word figure"
         return inline shape (item 1 of matches) of d
@@ -139,6 +142,13 @@ end findFigure
 on selectedFigureTag(d, pic)
     tell application id "com.microsoft.Word"
         set tagText to alternative text of pic
+        if tagText is missing value then set tagText to ""
+        if inline shape type of pic is inline shape picture then
+            if tagText does not start with "ChemOffice Drawing:" and tagText does not start with "CFM1:" and tagText does not start with "CFM2:" then
+                return "ChemOffice PDF Selection:" & (start of content of text object of pic as string)
+            end if
+            return tagText
+        end if
         if inline shape type of pic is not inline shape embedded oleobject then return tagText
         set markerLength to (length of "ChemOffice Drawing:") + 36
         if tagText starts with "ChemOffice Drawing:" and (length of tagText) >= markerLength then
@@ -187,6 +197,7 @@ on replaceOLEContents(d, targetMarker, sourcePic, importedMarker)
         set oldPic to my findFigure(d, targetMarker)
         set replacementRange to my objectRange(d, oldPic)
         set originalCount to count inline shapes of d
+        set expectedType to inline shape type of sourcePic
         set wasTracking to track revisions of d
         set imported to false
         try
@@ -200,14 +211,14 @@ on replaceOLEContents(d, targetMarker, sourcePic, importedMarker)
                 -- Inspect the result rather than replaying the mutation.
                 try
                     set pastedPic to my findFigure(d, importedMarker)
-                    if inline shape type of pastedPic is not inline shape embedded oleobject or (count inline shapes of d) is not originalCount then error pasteError number pasteNumber
+                    if inline shape type of pastedPic is not expectedType or (count inline shapes of d) is not originalCount then error pasteError number pasteNumber
                 on error
                     error pasteError number pasteNumber
                 end try
             end try
             set newPic to my findFigure(d, importedMarker)
             set imported to true
-            if inline shape type of newPic is not inline shape embedded oleobject then error "Word inserted a picture instead of an OLE object"
+            if inline shape type of newPic is not expectedType then error "Word inserted a picture instead of an OLE object"
             if (count inline shapes of d) is not originalCount then error "Unexpected Word insertion result; retained both versions"
         on error errorText number errorNumber
             try
@@ -288,12 +299,17 @@ on run argv
         else if actionName is "ole-transport-close" then
             close (my findDocument(item 2 of argv)) saving no
             return "closed"
-        else if actionName is "ole-kind" or actionName is "ole-capture" or actionName is "ole-claim" then
+        else if actionName is "ole-kind" or actionName is "ole-capture" or actionName is "pdf-capture" or actionName is "ole-claim" then
             set d to my findDocument(item 2 of argv)
             set pic to my findFigure(d, item 3 of argv)
             if actionName is "ole-claim" then
                 set alternative text of pic to item 4 of argv
                 return "claimed"
+            end if
+            if actionName is "pdf-capture" then
+                if inline shape type of pic is not inline shape picture then return "not-picture"
+                copy object text object of pic
+                return "copied"
             end if
             if inline shape type of pic is not inline shape embedded oleobject then return "picture"
             if actionName is "ole-kind" then return "ole"

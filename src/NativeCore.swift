@@ -122,6 +122,266 @@ func normalizeCDXHeader(_ source: Data) -> Data {
     normalized.replaceSubrange(8..<12, with: Data([0x04, 0x03, 0x02, 0x01]))
     return normalized
 }
+private func inflatePDFStream(_ data: Data, limit: Int) -> Data? {
+    guard !data.isEmpty else { return nil }
+    for windowBits in [MAX_WBITS, -MAX_WBITS, MAX_WBITS + 32] {
+        var stream = z_stream()
+        guard inflateInit2_(&stream, windowBits, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { continue }
+        defer { inflateEnd(&stream) }
+        var output = Data(count: limit + 1)
+        let status = data.withUnsafeBytes { input in output.withUnsafeMutableBytes { buffer in
+            stream.next_in = UnsafeMutablePointer(mutating: input.bindMemory(to: Bytef.self).baseAddress)
+            stream.avail_in = uInt(data.count)
+            stream.next_out = buffer.bindMemory(to: Bytef.self).baseAddress
+            stream.avail_out = uInt(limit + 1)
+            return inflate(&stream, Z_FINISH)
+        }}
+        if status == Z_STREAM_END && stream.total_out > 0 && stream.total_out <= limit {
+            output.count = Int(stream.total_out)
+            return output
+        }
+    }
+    return nil
+}
+private func extractValidCDX(in data: Data) -> Data? {
+    let magic = Data("VjCD0100".utf8)
+    var searchStart = data.startIndex
+    while searchStart < data.endIndex,
+          let found = data.range(of: magic, in: searchStart..<data.endIndex) {
+        let start = found.lowerBound
+        searchStart = found.upperBound
+        let remaining = data.endIndex - start
+        guard remaining >= 30 else { continue }
+        let slice = data.subdata(in: start..<min(data.endIndex, start + maxSourceBytes))
+        var offset = 22
+        var depth = 0
+        var valid = false
+        while offset + 2 <= slice.count {
+            let tag = Int(slice[offset]) | (Int(slice[offset + 1]) << 8)
+            offset += 2
+            if tag == 0 {
+                guard depth > 0 else { valid = false; break }
+                depth -= 1
+                if depth == 0 {
+                    if offset + 2 <= slice.count && slice[offset] == 0 && slice[offset + 1] == 0 {
+                        offset += 2
+                    }
+                    valid = true
+                    break
+                }
+            } else if tag & 0x8000 != 0 {
+                guard offset + 4 <= slice.count else { valid = false; break }
+                offset += 4
+                depth += 1
+            } else {
+                guard offset + 2 <= slice.count else { valid = false; break }
+                var length = Int(slice[offset]) | (Int(slice[offset + 1]) << 8)
+                offset += 2
+                if length == 0xffff {
+                    guard offset + 4 <= slice.count else { valid = false; break }
+                    length = Int(slice[offset]) | (Int(slice[offset + 1]) << 8) | (Int(slice[offset + 2]) << 16) | (Int(slice[offset + 3]) << 24)
+                    offset += 4
+                }
+                guard length >= 0 && offset + length <= slice.count else { valid = false; break }
+                offset += length
+            }
+        }
+        if valid && depth == 0 && offset >= 30 && offset <= maxSourceBytes {
+            let candidate = slice.subdata(in: 0..<offset)
+            if (try? validateSource(candidate)) != nil { return candidate }
+        }
+    }
+    return nil
+}
+private func decodeBasicXMLEntities(_ text: String) -> String {
+    text.replacingOccurrences(of: "&lt;", with: "<")
+        .replacingOccurrences(of: "&gt;", with: ">")
+        .replacingOccurrences(of: "&quot;", with: "\"")
+        .replacingOccurrences(of: "&apos;", with: "'")
+        .replacingOccurrences(of: "&amp;", with: "&")
+}
+private func extractValidCDXML(in text: String) -> Data? {
+    func parseDirect(_ input: String) -> Data? {
+        guard let openRe = try? NSRegularExpression(pattern: #"<CDXML\b"#, options: [.caseInsensitive]),
+              let closeRe = try? NSRegularExpression(pattern: #"</CDXML\s*>"#, options: [.caseInsensitive]) else { return nil }
+        let fullRange = NSRange(input.startIndex..., in: input)
+        guard let openMatch = openRe.firstMatch(in: input, range: fullRange),
+              let openRange = Range(openMatch.range, in: input) else { return nil }
+        let closeMatches = closeRe.matches(in: input, range: fullRange)
+        guard let lastClose = closeMatches.last,
+              let closeRange = Range(lastClose.range, in: input),
+              closeRange.upperBound > openRange.lowerBound else { return nil }
+        let prefixFloor = input.index(openRange.lowerBound, offsetBy: -min(4096, input.distance(from: input.startIndex, to: openRange.lowerBound)))
+        let prefix = input[prefixFloor..<openRange.lowerBound]
+        var startIndex = openRange.lowerBound
+        if let xmlRange = prefix.range(of: "<?xml", options: .backwards) {
+            startIndex = xmlRange.lowerBound
+        } else if let docRange = prefix.range(of: "<!DOCTYPE", options: .backwards) {
+            startIndex = docRange.lowerBound
+        }
+        let candidate = Data(String(input[startIndex..<closeRange.upperBound]).utf8)
+        guard (try? validateSource(candidate)) != nil else { return nil }
+        return candidate
+    }
+    if let direct = parseDirect(text) { return direct }
+    if text.range(of: "&lt;CDXML", options: .caseInsensitive) != nil {
+        return parseDirect(decodeBasicXMLEntities(text))
+    }
+    return nil
+}
+private func extractValidInDrawInt(in text: String) -> Data? {
+    guard text.contains("com.integle.indraw") || text.contains("indraw-pdf-data") || text.contains("indraw:structureData") else { return nil }
+    let fullRange = NSRange(text.startIndex..., in: text)
+    if let re = try? NSRegularExpression(pattern: #"<indraw-pdf-data\b([^>]*)>([\s\S]*?)</indraw-pdf-data>"#, options: [.caseInsensitive]),
+       let match = re.firstMatch(in: text, range: fullRange),
+       let attrRange = Range(match.range(at: 1), in: text),
+       let bodyRange = Range(match.range(at: 2), in: text) {
+        let attrs = String(text[attrRange])
+        let body = String(text[bodyRange]).filter { !$0.isWhitespace }
+        if !body.isEmpty {
+            let compressed = attrs.range(of: #"encoding\s*=\s*["']indraw-int-compressed["']"#, options: [.regularExpression, .caseInsensitive]) != nil
+            if compressed {
+                guard let gz = Data(base64Encoded: body),
+                      (try? inflateGzipData(gz, limit: maxSourceBytes)) != nil else { return nil }
+                let candidate = Data(("INDRAW_INT_COMPRESSED\n" + body).utf8)
+                if (try? validateSource(candidate)) != nil { return candidate }
+            } else if let decoded = Data(base64Encoded: body), isInDrawIntSource(decoded), (try? validateSource(decoded)) != nil {
+                return decoded
+            }
+        }
+    }
+    if let re = try? NSRegularExpression(pattern: #"<indraw:structureData[^>]*>([\s\S]*?)</indraw:structureData>"#, options: [.caseInsensitive]),
+       let match = re.firstMatch(in: text, range: fullRange),
+       let bodyRange = Range(match.range(at: 1), in: text) {
+        let body = String(text[bodyRange]).filter { !$0.isWhitespace }
+        if let decoded = Data(base64Encoded: body), isInDrawIntSource(decoded), (try? validateSource(decoded)) != nil {
+            return decoded
+        }
+    }
+    return nil
+}
+private func extractChemistryFromPDFPayload(_ data: Data, allowWrappedDecode: Bool) -> Data? {
+    guard !data.isEmpty && data.count <= maxSourceBytes else { return nil }
+    if let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
+        if text.contains("indraw"), let intData = extractValidInDrawInt(in: text) { return intData }
+        if text.range(of: "CDXML", options: .caseInsensitive) != nil, let cdxml = extractValidCDXML(in: text) { return cdxml }
+    }
+    if data.range(of: Data("VjCD0100".utf8)) != nil, let cdx = extractValidCDX(in: data) { return cdx }
+    guard allowWrappedDecode else { return nil }
+    if let inflated = inflatePDFStream(data, limit: maxSourceBytes) {
+        if let nested = extractChemistryFromPDFPayload(inflated, allowWrappedDecode: false) { return nested }
+    }
+    if let ascii = String(data: data, encoding: .ascii) {
+        let compact = ascii.filter { !$0.isWhitespace }
+        if compact.count >= 40, compact.count <= maxSourceBytes * 2,
+           let decoded = Data(base64Encoded: compact),
+           let nested = extractChemistryFromPDFPayload(decoded, allowWrappedDecode: false) {
+            return nested
+        }
+    }
+    return nil
+}
+func extractEmbeddedChemistryFromPDF(_ pdf: Data) -> Data? {
+    guard pdf.starts(with: Data("%PDF-".utf8)) && pdf.count <= maxCarrierBytes else { return nil }
+    // Fast pass 1: uncompressed metadata directly inside raw PDF bytes.
+    if pdf.range(of: Data("indraw".utf8)) != nil,
+       let text = String(data: pdf, encoding: .isoLatin1),
+       let intData = extractValidInDrawInt(in: text) { return intData }
+    if pdf.range(of: Data("CDXML".utf8)) != nil || pdf.range(of: Data("cdxml".utf8)) != nil,
+       let text = String(data: pdf, encoding: .isoLatin1),
+       let cdxml = extractValidCDXML(in: text) { return cdxml }
+    if pdf.range(of: Data("VjCD0100".utf8)) != nil,
+       let cdx = extractValidCDX(in: pdf) { return cdx }
+
+    // Pass 2: parse PDF streams, prioritizing vendor/metadata streams and skipping images/fonts.
+    let streamToken = Data("stream".utf8)
+    let endStreamToken = Data("endstream".utf8)
+    let dictOpen = Data("<<".utf8)
+    var vendorStreams = [(dict: String, data: Data)]()
+    var otherStreams = [(dict: String, data: Data)]()
+    var cursor = pdf.startIndex
+
+    while cursor < pdf.endIndex,
+          let found = pdf.range(of: streamToken, in: cursor..<pdf.endIndex) {
+        cursor = found.upperBound
+        // Skip "endstream" or identifiers containing "stream".
+        if found.lowerBound >= pdf.startIndex + 3 &&
+           pdf[found.lowerBound - 3] == 0x65 && pdf[found.lowerBound - 2] == 0x6e && pdf[found.lowerBound - 1] == 0x64 {
+            continue
+        }
+        if found.lowerBound > pdf.startIndex {
+            let prev = pdf[found.lowerBound - 1]
+            if (prev >= 0x41 && prev <= 0x5a) || (prev >= 0x61 && prev <= 0x7a) || (prev >= 0x30 && prev <= 0x39) || prev == 0x5f || prev == 0x2f {
+                continue
+            }
+        }
+        // PDF stream keyword must be followed by CRLF or LF.
+        var bodyStart = found.upperBound
+        if bodyStart + 1 < pdf.endIndex && pdf[bodyStart] == 0x0d && pdf[bodyStart + 1] == 0x0a {
+            bodyStart += 2
+        } else if bodyStart < pdf.endIndex && pdf[bodyStart] == 0x0a {
+            bodyStart += 1
+        } else {
+            continue
+        }
+        // Locate enclosing dictionary before `stream`.
+        let searchFloor = max(pdf.startIndex, found.lowerBound - 2048)
+        let dictText: String
+        if let dictRange = pdf.range(of: dictOpen, options: .backwards, in: searchFloor..<found.lowerBound) {
+            dictText = String(data: pdf.subdata(in: dictRange.lowerBound..<found.lowerBound), encoding: .isoLatin1) ?? ""
+        } else {
+            dictText = ""
+        }
+        // Resolve stream end via explicit /Length when valid, else search for endstream.
+        var bodyEnd: Int? = nil
+        if let lenRe = try? NSRegularExpression(pattern: #"/Length\s+(\d+)\b(?!\s+\d+\s+R)"#),
+           let m = lenRe.firstMatch(in: dictText, range: NSRange(dictText.startIndex..., in: dictText)),
+           let r = Range(m.range(at: 1), in: dictText),
+           let explicitLen = Int(dictText[r]), explicitLen >= 0, bodyStart + explicitLen <= pdf.endIndex {
+            let probeEnd = min(pdf.endIndex, bodyStart + explicitLen + 16)
+            if pdf.range(of: endStreamToken, in: (bodyStart + explicitLen)..<probeEnd) != nil {
+                bodyEnd = bodyStart + explicitLen
+            }
+        }
+        if bodyEnd == nil {
+            guard let endFound = pdf.range(of: endStreamToken, in: bodyStart..<pdf.endIndex) else { break }
+            var e = endFound.lowerBound
+            if e > bodyStart && pdf[e - 1] == 0x0a { e -= 1 }
+            if e > bodyStart && pdf[e - 1] == 0x0d { e -= 1 }
+            bodyEnd = e
+            cursor = endFound.upperBound
+        } else {
+            cursor = min(pdf.endIndex, bodyEnd! + endStreamToken.count)
+        }
+        guard let end = bodyEnd, end > bodyStart, end - bodyStart <= maxCarrierBytes else { continue }
+        let lowerDict = dictText.lowercased()
+        // Skip raster image and TrueType font streams for speed and memory safety.
+        if lowerDict.contains("/subtype /image") || lowerDict.contains("/subtype/image") || lowerDict.contains("/length1") {
+            continue
+        }
+        let rawStream = pdf.subdata(in: bodyStart..<end)
+        let decodedStream: Data
+        if lowerDict.contains("/flatedecode") {
+            guard let inflated = inflatePDFStream(rawStream, limit: maxSourceBytes) else { continue }
+            decodedStream = inflated
+        } else {
+            guard rawStream.count <= maxSourceBytes else { continue }
+            decodedStream = rawStream
+        }
+        let isPriority = lowerDict.contains("/vendor") || lowerDict.contains("/metadata") || lowerDict.contains("/subtype /xml") || lowerDict.contains("/subtype/xml")
+            || lowerDict.contains("chemdraw") || lowerDict.contains("cambridgesoft") || lowerDict.contains("perkinelmer")
+            || lowerDict.contains("revvity") || lowerDict.contains("indraw") || lowerDict.contains("integle")
+        if isPriority { vendorStreams.append((lowerDict, decodedStream)) }
+        else { otherStreams.append((lowerDict, decodedStream)) }
+    }
+    for entry in vendorStreams {
+        if let found = extractChemistryFromPDFPayload(entry.data, allowWrappedDecode: true) { return found }
+    }
+    for entry in otherStreams {
+        if let found = extractChemistryFromPDFPayload(entry.data, allowWrappedDecode: false) { return found }
+    }
+    return nil
+}
 func sanitizeInDrawSVG(_ data: Data) throws -> Data {
     let document = try xml(data)
     guard let root = document.rootElement(), root.localName == "svg" else { throw ChemOfficeError(L("native.184")) }

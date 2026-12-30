@@ -31,10 +31,15 @@ on selectedOLETag()
         set pic to shape 1 of selectedShapes
         set tagText to name of pic
         set isGroup to shape type of pic is shape type group
-        if not isGroup and shape type of pic is not shape type embedded OLE control then return tagText
-        set locationTag to "ChemOffice OLE Selection:" & (slide ID of slide of view of active window as string) & ":at:" & (z order position of pic as string) & ":"
-        if isGroup then set locationTag to locationTag & "group:"
-        return locationTag & tagText
+        if isGroup or shape type of pic is shape type embedded OLE control then
+            set locationTag to "ChemOffice OLE Selection:" & (slide ID of slide of view of active window as string) & ":at:" & (z order position of pic as string) & ":"
+            if isGroup then set locationTag to locationTag & "group:"
+            return locationTag & tagText
+        end if
+        if shape type of pic is shape type picture and tagText does not start with "ChemOffice Drawing:" and tagText does not start with "CFM1_" then
+            return "ChemOffice PDF Selection:" & (slide ID of slide of view of active window as string) & ":at:" & (z order position of pic as string) & ":" & tagText
+        end if
+        return tagText
     end tell
 end selectedOLETag
 
@@ -152,12 +157,16 @@ end figureIndex
 -- Located selections include a persistent slide ID. Keep the real slide
 -- indices but never ask PowerPoint for shapes on unrelated slides.
 on scopedFigureIndex(p, targetText)
-    set located to targetText starts with "ChemOffice OLE Selection:"
+    set isOLELocation to targetText starts with "ChemOffice OLE Selection:"
+    set isPDFLocation to targetText starts with "ChemOffice PDF Selection:"
+    set located to isOLELocation or isPDFLocation
+    set locPrefix to "ChemOffice OLE Selection:"
+    if isPDFLocation then set locPrefix to "ChemOffice PDF Selection:"
     tell application id "com.microsoft.Powerpoint"
         set slideIDs to get slide ID of every slide of p
         set shapeNames to {}
         repeat with slideIndex from 1 to count slideIDs
-            if not located or targetText starts with "ChemOffice OLE Selection:" & (item slideIndex of slideIDs as text) & ":" then
+            if not located or targetText starts with locPrefix & (item slideIndex of slideIDs as text) & ":" then
                 set end of shapeNames to my shapeNamesOf(slide slideIndex of p)
             else
                 set end of shapeNames to {}
@@ -171,14 +180,18 @@ on matchingLocations(p, namesIndex, targetText)
     set slideIDs to item 1 of namesIndex
     set shapeNames to item 2 of namesIndex
     set matches to {}
-    set located to targetText starts with "ChemOffice OLE Selection:"
+    set isOLELocation to targetText starts with "ChemOffice OLE Selection:"
+    set isPDFLocation to targetText starts with "ChemOffice PDF Selection:"
+    set located to isOLELocation or isPDFLocation
+    set locPrefix to "ChemOffice OLE Selection:"
+    if isPDFLocation then set locPrefix to "ChemOffice PDF Selection:"
     set managed to not located and targetText does not start with "CFM_OLE_PENDING:"
     set markerText to "ChemOffice Drawing:" & targetText
     set revisionPrefix to markerText & ":"
     set legacyText to "CFM1_" & targetText
     repeat with slideIndex from 1 to count slideIDs
         set pictureNames to item slideIndex of shapeNames
-        set slidePrefix to "ChemOffice OLE Selection:" & (item slideIndex of slideIDs as string) & ":"
+        set slidePrefix to locPrefix & (item slideIndex of slideIDs as string) & ":"
         if located and targetText does not start with slidePrefix then set pictureNames to {}
         repeat with pictureIndex from 1 to count pictureNames
             set pictureName to item pictureIndex of pictureNames
@@ -194,10 +207,14 @@ on matchingLocations(p, namesIndex, targetText)
                     tell application id "com.microsoft.Powerpoint"
                         set pic to shape pictureIndex of slide slideIndex of p
                         if z order position of pic is pictureIndex then
-                            set matched to (shape type of pic is shape type group and locatedGroupTag is targetText) or (shape type of pic is shape type embedded OLE control and locatedTag is targetText)
+                            if isPDFLocation then
+                                set matched to shape type of pic is shape type picture and locatedTag is targetText
+                            else
+                                set matched to (shape type of pic is shape type group and locatedGroupTag is targetText) or (shape type of pic is shape type embedded OLE control and locatedTag is targetText)
+                            end if
                         end if
                     end tell
-                else if rawTag is targetText or groupTag is targetText then
+                else if isOLELocation and (rawTag is targetText or groupTag is targetText) then
                     -- Accept the original name-based locators from earlier builds.
                     tell application id "com.microsoft.Powerpoint"
                         if shape type of shape pictureIndex of slide slideIndex of p is shape type group then set rawTag to groupTag
@@ -304,7 +321,7 @@ on run argv
         else if actionName is "ole-window" then
             set p to my findDocument(item 2 of argv)
             return name of p
-        else if actionName is "ole-copy-direct" or actionName is "ole-capture" or actionName is "ole-transport-copy-close" or actionName is "ole-claim" or actionName is "ole-kind" or actionName is "ole-group-export" then
+        else if actionName is "ole-copy-direct" or actionName is "ole-capture" or actionName is "pdf-capture" or actionName is "ole-transport-copy-close" or actionName is "ole-claim" or actionName is "ole-kind" or actionName is "ole-group-export" then
             set p to my findDocument(item 2 of argv)
             set targetText to item 3 of argv
             -- A save can read the original from its last known slide. The
@@ -325,6 +342,11 @@ on run argv
                 if shape type of pictureProperties is shape type group then return "group"
                 if shape type of pictureProperties is shape type embedded OLE control then return "ole"
                 return "picture"
+            end if
+            if actionName is "pdf-capture" then
+                if shape type of pictureProperties is not shape type picture then return "not-picture"
+                copy shape pic
+                return "copied"
             end if
             if actionName is "ole-capture" and shape type of pictureProperties is shape type group then return "group"
             if actionName is "ole-group-export" then
@@ -347,7 +369,7 @@ on run argv
                 close transport saving no
                 return (slide ID of s as string) & tab & ((count shapes of s) as string) & tab & (left position of pictureProperties as string) & tab & (top of pictureProperties as string) & tab & (width of pictureProperties as string) & tab & (rotation of pictureProperties as string)
             end if
-            if actionName is "ole-claim" and shape type of pictureProperties is shape type group then
+            if actionName is "ole-claim" and (shape type of pictureProperties is shape type group or shape type of pictureProperties is shape type picture) then
                 set name of pic to item 4 of argv
                 return "ok"
             end if

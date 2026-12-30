@@ -406,6 +406,7 @@ func selectedOfficeFigure(_ host: String) -> (tag:String,reference:String?)? {
             if (count inline shapes of selection) is not 1 then return ""
             set pic to inline shape 1 of selection
             set tagText to alternative text of pic
+            if tagText is missing value then set tagText to ""
             if inline shape type of pic is inline shape embedded oleobject then
                 set uniqueMarker to false
                 set markerLength to (length of "ChemOffice Drawing:") + 36
@@ -419,6 +420,10 @@ func selectedOfficeFigure(_ host: String) -> (tag:String,reference:String?)? {
                     set uniqueMarker to markerCount is 1
                 end if
                 if not uniqueMarker then set tagText to "ChemOffice OLE Selection:" & (start of content of text object of pic as string)
+            else if inline shape type of pic is inline shape picture then
+                if tagText does not start with "ChemOffice Drawing:" and tagText does not start with "CFM1:" and tagText does not start with "CFM2:" then
+                    set tagText to "ChemOffice PDF Selection:" & (start of content of text object of pic as string)
+                end if
             end if
             set referenceText to name of active document
             try
@@ -462,6 +467,10 @@ func selectedOfficeFigure(_ host: String) -> (tag:String,reference:String?)? {
                     set locationTag to "ChemOffice OLE Selection:" & (slide ID of slide of view of active window as string) & ":at:" & (z order position of pic as string) & ":"
                     if isGroup then set locationTag to locationTag & "group:"
                     set tagText to locationTag & tagText
+                else if shape type of pic is shape type picture then
+                    if tagText does not start with "ChemOffice Drawing:" and tagText does not start with "CFM1_" then
+                        set tagText to "ChemOffice PDF Selection:" & (slide ID of slide of view of active window as string) & ":at:" & (z order position of pic as string) & ":" & tagText
+                    end if
                 end if
                 return {tagText, full name of p}
             on error
@@ -477,6 +486,7 @@ func selectedOfficeFigure(_ host: String) -> (tag:String,reference:String?)? {
     guard let value = result.atIndex(1)?.stringValue,
           (value.hasPrefix("ChemOffice Drawing:") ||
            value.hasPrefix("ChemOffice OLE Selection:") ||
+           value.hasPrefix("ChemOffice PDF Selection:") ||
            (host == "word" ? (value.hasPrefix("CFM1:") || value.hasPrefix("CFM2:")) : value.hasPrefix("CFM1_"))) else { return nil }
     return (value,reference)
 }
@@ -689,7 +699,7 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
         if let selected = selectedOfficeFigure(host) {
             var request: [String:Any] = ["event":"open","host":host,"tag":selected.tag]
             if let reference = selected.reference { request["reference"] = reference }
-            if selected.tag.hasPrefix("ChemOffice OLE Selection:") {
+            if selected.tag.hasPrefix("ChemOffice OLE Selection:") || selected.tag.hasPrefix("ChemOffice PDF Selection:") {
                 guard event.flags.intersection([.maskCommand,.maskControl,.maskAlternate,.maskShift]).isEmpty,
                       let data = event.data else { return Unmanaged.passUnretained(event) }
                 request["nativeOLEEvent"] = (data as Data).base64EncodedString()

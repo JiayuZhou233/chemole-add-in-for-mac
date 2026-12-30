@@ -96,6 +96,11 @@ class NativeBridge {
                 return envelope
             }
         }
+        if ["powerpoint","word"].contains(host),
+           let pdfSource = try automation.captureEditablePDF(document,target:location ?? id,host:host) {
+            if let revision { try require(sha256(pdfSource) == revision,L("native.131")) }
+            return try encodeSource(pdfSource,id:id)
+        }
         let path = document.hasPrefix("/") ? document : try automation.office("path",host,[document])
         try require(path.hasPrefix("/"),L("native.130"))
         let saved = try savedFigure(path,host,id)
@@ -214,8 +219,9 @@ class NativeBridge {
             }
         }
         let rawOLE = automation.supportsNativeOLE(in:host) && tag.hasPrefix("ChemOffice OLE Selection:")
+        let rawPDF = ["powerpoint","word"].contains(host) && tag.hasPrefix("ChemOffice PDF Selection:")
         // Classify before assigning document/shape markers or disturbing an
-        // existing draft. Foreign OLE objects keep Office's native activation.
+        // existing draft. Foreign OLE objects and plain pictures keep Office's native activation.
         var originalOLE: Data?
         var capturedSource: Data?
         let document: String
@@ -224,8 +230,15 @@ class NativeBridge {
             let object = try automation.captureOLE(target,target:tag,host:host)
             capturedSource = try CompoundFile(object).chemdrawSource(); originalOLE = object
             document = try automation.office("context",host,[UUID().uuidString.lowercased(),target])
+        } else if rawPDF {
+            let target = try reference ?? automation.office("reference",host,[])
+            guard let source = try automation.captureEditablePDF(target,target:tag,host:host) else {
+                throw UnsupportedChemDrawOLE()
+            }
+            capturedSource = source
+            document = try automation.office("context",host,[UUID().uuidString.lowercased(),target])
         } else { document = try automation.office("context",host,[UUID().uuidString.lowercased()]+(reference.map { [$0] } ?? [])) }
-        let requestedID = rawOLE ? UUID().uuidString.lowercased() : try objectID(tag)
+        let requestedID = (rawOLE || rawPDF) ? UUID().uuidString.lowercased() : try objectID(tag)
         _ = try reconcileDocumentLifecycle(confirmImmediately:true)
         if let previous = session {
             let path = URL(fileURLWithPath:previous.path)
@@ -245,7 +258,7 @@ class NativeBridge {
             }
         }
         let envelope: String
-        if rawOLE {
+        if rawOLE || rawPDF {
             let source = capturedSource!
             envelope = try encodeSource(source,id:requestedID)
             _ = try automation.office("ole-claim",host,[document,tag,figureMarker(requestedID,source:source)])
@@ -265,7 +278,7 @@ class NativeBridge {
         try decoded.source.write(to:directory.appendingPathComponent("original."+ext))
         if let originalOLE { try originalOLE.write(to:directory.appendingPathComponent("original.ole")) }
         session = EditingSession(host:host,document:document,id:decoded.id,path:path.path,originalTag:envelope,windowTitle:path.lastPathComponent,chemBundle:app.bundle,busy:false,chemApplication:app)
-        if host == "powerpoint", selection.hasPrefix("ChemOffice OLE Selection:") {
+        if host == "powerpoint", selection.hasPrefix("ChemOffice OLE Selection:") || selection.hasPrefix("ChemOffice PDF Selection:") {
             let parts = selection.split(separator:":",maxSplits:4)
             if parts.count == 5 && parts[2] == "at" { session?.powerPointSlideID = Int(parts[1]) }
         }
@@ -273,7 +286,7 @@ class NativeBridge {
         try writeState()
         try automation.open(path)
         editingOpen = true
-        record("opened",["host":host,"document":document,"drawing_id":decoded.id,"entry":rawOLE ? "native-ole" : "managed","source_bytes":decoded.source.count,"chem_version":app.version,"chem_path":app.path])
+        record("opened",["host":host,"document":document,"drawing_id":decoded.id,"entry":rawOLE ? "native-ole" : (rawPDF ? "legacy-pdf" : "managed"),"source_bytes":decoded.source.count,"chem_version":app.version,"chem_path":app.path])
     }
     func finish(_ gesture:String, skipSave:Bool = false) throws {
         while try synchronize(gesture,closing:true,savedSource:nil,skipSave:skipSave) { /* Flush a newer native save made during export. */ }
@@ -396,8 +409,16 @@ class NativeBridge {
             try require(try Data(contentsOf:snapshot) == source,L("native.141"))
             let expected = try Data(contentsOf:image)
             try require(expected.starts(with:[137,80,78,71,13,10,26,10]),L("native.142"))
-            let newTag = try encodeSource(source,id:current.id)
-            let nativeOLE = automation.supportsNativeOLE(in:current.host) && automation.supportsNativeOLEWrite && (source.starts(with:Data("VjCD0100".utf8)) || isInDrawIntSource(source))
+            let writeSource: Data
+            if automation.supportsNativeOLE(in:current.host), automation.supportsNativeOLEWrite,
+               !source.starts(with:Data("VjCD0100".utf8)), !isInDrawIntSource(source),
+               let convertedCDX = automation.convertCDXMLToCDX(snapshot) {
+                writeSource = convertedCDX
+            } else {
+                writeSource = source
+            }
+            let newTag = try encodeSource(writeSource,id:current.id)
+            let nativeOLE = automation.supportsNativeOLE(in:current.host) && automation.supportsNativeOLEWrite && (writeSource.starts(with:Data("VjCD0100".utf8)) || isInDrawIntSource(writeSource))
             let original: Data?
             if nativeOLE, current.host == "powerpoint", let slideID = current.powerPointSlideID {
                 original = try automation.capturePowerPointUpdate(current.document,target:current.id,slideID:slideID)
@@ -408,20 +429,20 @@ class NativeBridge {
                 ?? payload(current.host,current.document,current.id)
             try require(oldTag == current.originalTag || oldTag == newTag,L("native.143"))
             let vector = try Data(contentsOf:image.deletingPathExtension().appendingPathExtension("svg"))
-            let carrier = try createCarrier(source,id:current.id,vector:vector)
+            let carrier = try createCarrier(writeSource,id:current.id,vector:vector)
             try carrier.svg.write(to:directory.appendingPathComponent("figure-\(UUID().uuidString).svg"))
             let marker = try cacheFigure(carrier.svg)
             if nativeOLE {
-                let object = try ChemDrawOLE.create(source:source,preview:expected,original:original)
+                let object = try ChemDrawOLE.create(source:writeSource,preview:expected,original:original)
                 try automation.transferOLE("ole-update",arguments:[current.document,current.id,marker,String(try svgAspect(carrier.svg))],object:object,vector:vector,host:current.host,restoreFocus:!closing)
             } else {
                 let preview = try officePreview(current.host,carrier.svg)
                 _ = try automation.office("update",current.host,[current.document,current.id,preview.path,marker,String(try svgAspect(carrier.svg))])
             }
             current.originalTag = newTag; session = current; try writeState()
-            let evidence = try verify(current.document,current.host,current.id,source,expected)
+            let evidence = try verify(current.document,current.host,current.id,writeSource,expected)
             try JSONSerialization.data(withJSONObject:evidence,options:[.prettyPrinted,.sortedKeys]).write(to:directory.appendingPathComponent("verification.json"))
-            try source.write(to:directory.appendingPathComponent("committed." + sourceExtension(source)))
+            try writeSource.write(to:directory.appendingPathComponent("committed." + sourceExtension(writeSource)))
             current.syncedSourceRevision = rawRevision
             if closing {
                 if try !closeSavedEditor(path,source:rawSource,gesture:gesture) {
@@ -430,11 +451,11 @@ class NativeBridge {
                 }
                 editingOpen = false
                 let front = try automation.activateOffice(current.host,current.document,current.id)
-                record("committed",["host":current.host,"drawing_id":current.id,"gesture":gesture,"source_sha256":sha256(source),"bytes":source.count,"frontmost_app":front])
+                record("committed",["host":current.host,"drawing_id":current.id,"gesture":gesture,"source_sha256":sha256(writeSource),"bytes":writeSource.count,"frontmost_app":front])
                 session = nil
             } else {
                 current.busy = false; session = current; editingOpen = true
-                record("saved",["host":current.host,"drawing_id":current.id,"source_sha256":sha256(source),"bytes":source.count])
+                record("saved",["host":current.host,"drawing_id":current.id,"source_sha256":sha256(writeSource),"bytes":writeSource.count])
             }
             try writeState()
         } catch {

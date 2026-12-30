@@ -59,6 +59,7 @@ protocol ChemistryAutomation: AnyObject {
     func savedSnapshot(_ source:URL, _ image:URL, livePath:URL?) throws
     func renderVector(_ source:URL, _ vector:URL) throws
     func close(_ path:URL) throws
+    func close(_ path:URL, gesture:String) throws
     func closeWithoutActivation(_ path:URL) throws
     func activateOffice(_ host:String, _ document:String, _ id:String) throws -> String
 }
@@ -83,6 +84,7 @@ extension ChemistryAutomation {
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host) }
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data,host:String) throws -> [String:Any]? { try verifiedOLETransfer(document,id:id,source:source,expected:expected) }
     func savedSnapshot(_ source:URL, _ image:URL, livePath:URL?) throws { try savedSnapshot(source,image) }
+    func close(_ path:URL, gesture:String) throws { try close(path) }
     func preferredApplication() throws -> ChemDrawApplication { try application() }
 }
 class NativeAutomation: ChemistryAutomation {
@@ -605,6 +607,27 @@ class NativeAutomation: ChemistryAutomation {
     func saveSource(_ path:URL) throws -> Data {
         let app = try application()
         if app.kind == .indraw {
+            func fileStamp(_ p:String) -> (UInt64, Int64, Int, Int)? {
+                var info = stat()
+                guard stat(p, &info) == 0 else { return nil }
+                return (info.st_ino, info.st_size, info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec)
+            }
+            let before = fileStamp(path.path)
+            if try isApplicationRunning(app.path) {
+                _ = try? command(monitor, ["--indraw-save", app.path], timeout: 10)
+                var changed: (UInt64, Int64, Int, Int)?
+                for attempt in 0..<24 {
+                    Thread.sleep(forTimeInterval: 0.05)
+                    let now = fileStamp(path.path)
+                    if let now, before.map({ now != $0 }) ?? true {
+                        if let prev = changed, prev == now { break }
+                        changed = now
+                    } else if changed == nil && attempt >= 9 {
+                        // No modification within ~500ms means the drawing was already saved or unchanged.
+                        break
+                    }
+                }
+            }
             let source = try Data(contentsOf:path); try validateSource(source)
             return source
         }
@@ -874,6 +897,15 @@ class NativeAutomation: ChemistryAutomation {
         } catch { throw ChemOfficeError(L("native.pdfExport",error.localizedDescription)) }
     }
     func close(_ path:URL) throws { try closeWithoutActivation(path) }
+    func close(_ path:URL, gesture:String) throws {
+        let app = try application()
+        if app.kind == .indraw {
+            guard ["red-button", "command-w", "command-q"].contains(gesture) else { return }
+            _ = try? command(monitor, ["--indraw-close", app.path, gesture], timeout: 10)
+            return
+        }
+        try closeWithoutActivation(path)
+    }
     func closeWithoutActivation(_ path:URL) throws {
         let app = try application()
         if app.kind == .indraw { return }

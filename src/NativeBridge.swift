@@ -317,8 +317,8 @@ class NativeBridge {
         try finish("document-closed")
         return true
     }
-    private func closeSavedEditor(_ path:URL,source:Data) throws -> Bool {
-        if try automation.isOpen(path) { try automation.close(path); return true }
+    private func closeSavedEditor(_ path:URL,source:Data,gesture:String) throws -> Bool {
+        if try automation.isOpen(path) { try automation.close(path,gesture:gesture); return true }
         // A native save and close may have completed during this export.
         return try Data(contentsOf:path) == source
     }
@@ -344,7 +344,7 @@ class NativeBridge {
                 throw ChemOfficeError(L("ole.writeDisabled"))
             }
             if closing && current.syncedSourceRevision == rawRevision {
-                if try !closeSavedEditor(path,source:rawSource) {
+                if try !closeSavedEditor(path,source:rawSource,gesture:gesture) {
                     current.busy = false; session = current; try writeState()
                     return true
                 }
@@ -388,7 +388,7 @@ class NativeBridge {
             try source.write(to:directory.appendingPathComponent(source.starts(with:Data("VjCD0100".utf8)) ? "committed.cdx" : "committed.cdxml"))
             current.syncedSourceRevision = rawRevision
             if closing {
-                if try !closeSavedEditor(path,source:rawSource) {
+                if try !closeSavedEditor(path,source:rawSource,gesture:gesture) {
                     current.busy = false; session = current; try writeState()
                     return true
                 }

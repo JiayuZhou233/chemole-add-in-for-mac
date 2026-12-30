@@ -116,6 +116,72 @@ if CommandLine.arguments.count == 4 && ["--open-document","--open-document-backg
     print("opened")
     exit(0)
 }
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--indraw-save" {
+    guard let app = runningApplication(CommandLine.arguments[2]) else { exit(2) }
+    app.activate(options: [.activateIgnoringOtherApps])
+    let deadline = Date().addingTimeInterval(2)
+    while NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    let src = CGEventSource(stateID: .hidSystemState)
+    guard let down = CGEvent(keyboardEventSource: src, virtualKey: 1, keyDown: true),
+          let up = CGEvent(keyboardEventSource: src, virtualKey: 1, keyDown: false) else { exit(2) }
+    down.flags = .maskCommand; up.flags = .maskCommand
+    down.setIntegerValueField(.eventSourceUserData, value: nativeOLEReplaySignature)
+    up.setIntegerValueField(.eventSourceUserData, value: nativeOLEReplaySignature)
+    down.post(tap: .cghidEventTap)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    up.post(tap: .cghidEventTap)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    print("saved")
+    exit(0)
+}
+if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--indraw-close" {
+    guard let app = runningApplication(CommandLine.arguments[2]) else { print("closed"); exit(0) }
+    let gesture = CommandLine.arguments[3]
+    if gesture == "command-q" {
+        app.terminate()
+        print("closed")
+        exit(0)
+    }
+    if gesture == "red-button" {
+        let ax = AXUIElementCreateApplication(app.processIdentifier)
+        let focused = attribute(ax, kAXFocusedWindowAttribute).flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? unsafeBitCast($0, to: AXUIElement.self) : nil }
+        let mainWin = attribute(ax, kAXMainWindowAttribute).flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? unsafeBitCast($0, to: AXUIElement.self) : nil }
+        let firstWin = (attribute(ax, kAXWindowsAttribute) as? [AXUIElement])?.first
+        if let win = focused ?? mainWin ?? firstWin,
+           let raw = attribute(win, kAXCloseButtonAttribute),
+           CFGetTypeID(raw) == AXUIElementGetTypeID() {
+            let btn = unsafeBitCast(raw, to: AXUIElement.self)
+            _ = AXUIElementPerformAction(btn, kAXPressAction as CFString)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            print("closed")
+            exit(0)
+        }
+    }
+    if gesture == "command-w" {
+        app.activate(options: [.activateIgnoringOtherApps])
+        let deadline = Date().addingTimeInterval(2)
+        while NSWorkspace.shared.frontmostApplication?.processIdentifier != app.processIdentifier && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.04))
+        let src = CGEventSource(stateID: .hidSystemState)
+        if let down = CGEvent(keyboardEventSource: src, virtualKey: 13, keyDown: true),
+           let up = CGEvent(keyboardEventSource: src, virtualKey: 13, keyDown: false) {
+            down.flags = .maskCommand; up.flags = .maskCommand
+            down.setIntegerValueField(.eventSourceUserData, value: nativeOLEReplaySignature)
+            up.setIntegerValueField(.eventSourceUserData, value: nativeOLEReplaySignature)
+            down.post(tap: .cghidEventTap)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            up.post(tap: .cghidEventTap)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+    }
+    print("closed")
+    exit(0)
+}
 if CommandLine.arguments.count == 4 && ["--activate-office", "--activate-window"].contains(CommandLine.arguments[1]) {
     guard let app = runningApplication(CommandLine.arguments[2]) else { exit(2) }
     let ax = AXUIElementCreateApplication(app.processIdentifier)
@@ -258,11 +324,13 @@ func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     return value
 }
 
-func managedWindow(_ app: NSRunningApplication, _ expected: String) -> AXUIElement? {
+func managedWindow(_ app: NSRunningApplication, _ expected: String, isInDraw: Bool = false) -> AXUIElement? {
     let ax = AXUIElementCreateApplication(app.processIdentifier)
-    guard let windowValue = attribute(ax, kAXFocusedWindowAttribute),
+    let raw = attribute(ax, kAXFocusedWindowAttribute) ?? attribute(ax, kAXMainWindowAttribute)
+    guard let windowValue = raw,
           CFGetTypeID(windowValue) == AXUIElementGetTypeID() else { return nil }
     let window = unsafeBitCast(windowValue, to: AXUIElement.self)
+    if isInDraw { return window }
     guard let title = attribute(window, kAXTitleAttribute) as? String,
           title == expected else { return nil }
     return window
@@ -294,11 +362,11 @@ func closeButtonContains(_ window: AXUIElement, _ point: CGPoint) -> Bool {
     return CGRect(origin: origin, size: size).contains(point)
 }
 
-func serviceCloseWindow(_ point: CGPoint, _ expected: String) -> AXUIElement? {
+func serviceCloseWindow(_ point: CGPoint, _ expected: String, isInDraw: Bool = false) -> AXUIElement? {
     let current = state()
     if let front = NSWorkspace.shared.frontmostApplication,
        matchesSessionApplication(front, current),
-       let window = managedWindow(front, expected), closeButtonContains(window, point) { return window }
+       let window = managedWindow(front, expected, isInDraw: isInDraw), closeButtonContains(window, point) { return window }
     var hit: AXUIElement?
     guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
           let hit else { return nil }
@@ -313,7 +381,15 @@ func serviceCloseWindow(_ point: CGPoint, _ expected: String) -> AXUIElement? {
     if ProcessInfo.processInfo.environment["CFM_DIAGNOSTICS"] == "1" {
         emit(["event": "service_close_hit", "role": role, "subrole": subrole, "windowTitle": title])
     }
-    guard subrole == kAXCloseButtonSubrole as String, title == expected else { return nil }
+    guard subrole == kAXCloseButtonSubrole as String else { return nil }
+    if isInDraw, let window {
+        var owner: pid_t = 0
+        if AXUIElementGetPid(window, &owner) == .success,
+           let running = NSRunningApplication(processIdentifier: owner),
+           matchesSessionApplication(running, current) { return window }
+        return nil
+    }
+    guard title == expected else { return nil }
     return window
 }
 
@@ -550,8 +626,8 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
         let key = event.getIntegerValueField(.keyboardEventKeycode)
         if key == 53 { interceptedClick.reset() }
         invalidatePasteMenu()
-        // Only Command-V and Command-W need a target or session lookup.
-        guard (key == 9 || key == 13), event.flags.contains(.maskCommand) else {
+        // Only Command-V, Command-W, and Command-Q need a target or session lookup.
+        guard (key == 9 || key == 13 || key == 12), event.flags.contains(.maskCommand) else {
             return Unmanaged.passUnretained(event)
         }
     }
@@ -620,21 +696,21 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
               "front": NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none",
               "point": [event.location.x, event.location.y]])
     }
-    let closeKey = type == .keyDown && event.getIntegerValueField(.keyboardEventKeycode) == 13
-        && event.flags.contains(.maskCommand) && !event.flags.contains(.maskShift)
+    let isInDrawSession = current["chemBundle"] as? String == ChemDrawApplication.inDrawBundle
+    let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+    let plainCmd = type == .keyDown && event.flags.contains(.maskCommand) && !event.flags.contains(.maskShift)
         && !event.flags.contains(.maskAlternate) && !event.flags.contains(.maskControl)
+    let closeKey = plainCmd && keyCode == 13
+    let quitKey = isInDrawSession && plainCmd && keyCode == 12
     // Typing and native saves need no synchronous accessibility round trip.
-    // InDraw runs as a multi-tab Electron window; let native Command-W close tabs
-    // while file-save observation syncs edits on Command-S.
-    guard closeKey || type == .leftMouseDown,
-          current["chemBundle"] as? String != ChemDrawApplication.inDrawBundle,
+    guard closeKey || quitKey || type == .leftMouseDown,
           let title = current["windowTitle"] as? String else { return Unmanaged.passUnretained(event) }
     let candidateWindow: AXUIElement?
     if matchesSessionApplication(front, current) {
-        candidateWindow = managedWindow(front, title)
+        candidateWindow = managedWindow(front, title, isInDraw: isInDrawSession)
     } else if bundle == "com.apple.appkit.xpc.ThemeWidgetControlViewService" && type == .leftMouseDown {
         // Newer macOS versions host traffic-light controls in a separate AppKit process.
-        candidateWindow = serviceCloseWindow(event.location, title)
+        candidateWindow = serviceCloseWindow(event.location, title, isInDraw: isInDrawSession)
     } else {
         candidateWindow = nil
     }
@@ -642,8 +718,9 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     // Preview export uses an independent saved file. Keep native typing and
     // dialogs responsive, and queue a close behind any in-flight save.
     let closeClick = type == .leftMouseDown && closeButtonContains(window, event.location)
-    if closeKey || closeClick {
-        let request: [String:Any] = ["event": "close", "gesture": closeKey ? "command-w" : "red-button",
+    if closeKey || quitKey || closeClick {
+        let gesture = quitKey ? "command-q" : (closeKey ? "command-w" : "red-button")
+        let request: [String:Any] = ["event": "close", "gesture": gesture,
                                    "id":current["id"] as? String ?? "","path":current["path"] as? String ?? ""]
         if closeClick {
             interceptedClick.intercept(targetPID:front.processIdentifier,eventNumber:event.getIntegerValueField(.mouseEventNumber)) { emit(request) }

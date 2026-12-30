@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import Darwin
 import Foundation
 import Network
 import Security
@@ -49,6 +50,12 @@ class PanelRouter {
         } catch { return PanelResponse(400,["error":error.localizedDescription]) }
     }
 }
+private func createLocalIdentity(_ certificate: SecCertificate, _ privateKey: SecKey) -> SecIdentity? {
+    typealias Fn = @convention(c) (CFAllocator?, SecCertificate, SecKey) -> Unmanaged<SecIdentity>?
+    guard let handle = dlopen("/System/Library/Frameworks/Security.framework/Security", RTLD_LAZY),
+          let sym = dlsym(handle, "SecIdentityCreate") else { return nil }
+    return unsafeBitCast(sym, to: Fn.self)(nil, certificate, privateKey)?.takeRetainedValue()
+}
 class NativeOfficeServer {
     let router: PanelRouter
     let listener: NWListener
@@ -62,7 +69,7 @@ class NativeOfficeServer {
         let key = try command("/usr/bin/openssl",["rsa","-in",tls.appendingPathComponent("localhost-key.pem").path,"-outform","DER"])
         guard let certificate = SecCertificateCreateWithData(nil,cert as CFData),
               let privateKey = SecKeyCreateWithData(key as CFData,[kSecAttrKeyType:kSecAttrKeyTypeRSA,kSecAttrKeyClass:kSecAttrKeyClassPrivate] as CFDictionary,nil),
-              let identity = SecIdentityCreate(nil,certificate,privateKey), let local = sec_identity_create(identity) else { throw ChemOfficeError(L("native.272")) }
+              let identity = createLocalIdentity(certificate,privateKey), let local = sec_identity_create(identity) else { throw ChemOfficeError(L("native.272")) }
         let options = NWProtocolTLS.Options()
         sec_protocol_options_set_min_tls_protocol_version(options.securityProtocolOptions,.TLSv12)
         sec_protocol_options_set_local_identity(options.securityProtocolOptions,local)

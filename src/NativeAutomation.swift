@@ -44,6 +44,7 @@ protocol ChemistryAutomation: AnyObject {
     func captureOLE(_ document:String,target:String,host:String) throws -> Data
     func captureEditableOLE(_ document:String,target:String,host:String) throws -> Data?
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws
+    func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data,host:String) throws -> [String:Any]?
     func application() throws -> ChemDrawApplication
     func preferredApplication() throws -> ChemDrawApplication
@@ -78,6 +79,7 @@ extension ChemistryAutomation {
         try office("ole-kind",host,[document,target]) == "ole" ? captureOLE(document,target:target,host:host) : nil
     }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector) }
+    func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host) }
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data,host:String) throws -> [String:Any]? { try verifiedOLETransfer(document,id:id,source:source,expected:expected) }
     func preferredApplication() throws -> ChemDrawApplication { try application() }
 }
@@ -115,7 +117,7 @@ class NativeAutomation: ChemistryAutomation {
                 let item = NSPasteboardItem(); for (type,data) in values { item.setData(data,forType:type) }; return item
             }
             board.writeObjects(restored)
-            if activatedOfficeFocus, let bundle = focused?["bundle"], let title = focused?["title"], bundle != "com.microsoft.Powerpoint" {
+            if activatedOfficeFocus, let bundle = focused?["bundle"], let title = focused?["title"], bundle != "none", title != "none", bundle != "com.microsoft.Powerpoint" {
                 _ = try? command(monitor,["--activate-window",bundle,title])
             }
         }
@@ -184,8 +186,11 @@ class NativeAutomation: ChemistryAutomation {
         throw ChemOfficeError(L("ole.selectionInactive"))
     }
     func transferOLE(_ action:String, arguments:[String], object:Data, vector:Data) throws {
+        try transferOLE(action,arguments:arguments,object:object,vector:vector,restoreFocus:true)
+    }
+    func transferOLE(_ action:String, arguments:[String], object:Data, vector:Data, restoreFocus:Bool) throws {
         transferReceipt = nil
-        try withClipboard(restoreFocus:true) {
+        try withClipboard(restoreFocus:restoreFocus) {
             let captured = capturedOLEPreparation
             capturedOLEPreparation = nil
             let matchingCapture = captured?.document == arguments[0] && captured?.target == arguments[1]
@@ -214,6 +219,7 @@ class NativeAutomation: ChemistryAutomation {
             do {
                 try ChemDrawOLE.transport(template:root.appendingPathComponent("assets/ole-transport.pptx"),object:object,vector:vector,id:arguments[1],marker:arguments[2],preview:transportPreview(vector)).write(to:temporary,options:.atomic)
                 try command(monitor,["--open-document-background",OfficeHost.powerpoint.bundle,temporary.path])
+                activatedOfficeFocus = true
                 openedTransport = true
                 let destination = try office("ole-transport-copy-close","powerpoint",[temporary.path,arguments[1],arguments[0]])
                 openedTransport = false
@@ -241,6 +247,7 @@ class NativeAutomation: ChemistryAutomation {
         defer { try? FileManager.default.removeItem(at:file) }
         try Data(contentsOf:root.appendingPathComponent("assets/ole-transport.pptx")).write(to:file,options:.atomic)
         try command(monitor,["--open-document-background",OfficeHost.powerpoint.bundle,file.path])
+        activatedOfficeFocus = true
         var opened = true
         defer { if opened { _ = try? office("ole-transport-close","powerpoint",[file.path]) } }
         let fields = try office("ole-group-export","powerpoint",[document,target,file.path]).components(separatedBy:"\t")
@@ -299,7 +306,10 @@ class NativeAutomation: ChemistryAutomation {
         }
     }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws {
-        if host == "powerpoint" { try transferOLE(action,arguments:arguments,object:object,vector:vector); return }
+        try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host,restoreFocus:true)
+    }
+    func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws {
+        if host == "powerpoint" { try transferOLE(action,arguments:arguments,object:object,vector:vector,restoreFocus:restoreFocus); return }
         if host == "excel" { try transferExcelOLE(action,arguments:arguments,object:object,vector:vector); return }
         try require(host == "word",L("ole.unsupported"))
         if action == "ole-update" { try updateWordOLE(arguments,object:object,vector:vector); return }
@@ -680,7 +690,8 @@ class NativeAutomation: ChemistryAutomation {
         // This adapter was validated against the 26.x preview component. Its
         // context entry point is not a documented third-party SDK contract.
         guard let bundle = Bundle(url:sdk),
-              (bundle.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String)?.hasPrefix("26.") == true,
+              let version = bundle.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String,
+              version.hasPrefix("25.") || version.hasPrefix("26."),
               bundle.executableURL.map({ FileManager.default.isExecutableFile(atPath:$0.path) }) == true else { return nil }
         return sdk
     }

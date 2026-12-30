@@ -368,7 +368,7 @@ class NativeBridge {
             let marker = try cacheFigure(carrier.svg)
             if nativeOLE {
                 let object = try ChemDrawOLE.create(source:source,preview:expected,original:original)
-                try automation.transferOLE("ole-update",arguments:[current.document,current.id,marker,String(try svgAspect(carrier.svg))],object:object,vector:vector,host:current.host)
+                try automation.transferOLE("ole-update",arguments:[current.document,current.id,marker,String(try svgAspect(carrier.svg))],object:object,vector:vector,host:current.host,restoreFocus:!closing)
             } else {
                 let preview = try officePreview(current.host,carrier.svg)
                 _ = try automation.office("update",current.host,[current.document,current.id,preview.path,marker,String(try svgAspect(carrier.svg))])

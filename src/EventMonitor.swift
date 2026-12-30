@@ -130,7 +130,7 @@ if CommandLine.arguments.count == 4 && ["--activate-office", "--activate-window"
     }
     guard matches.count == 1 else { exit(2) }
     let displayTitle = attribute(matches[0],kAXTitleAttribute) as? String ?? expected
-    app.activate(options: [])
+    app.activate(options: [.activateIgnoringOtherApps])
     RunLoop.main.run(until:Date().addingTimeInterval(0.1))
     if app.bundleIdentifier == "com.microsoft.Powerpoint" { _ = activatePowerPointWindow(ax,title:displayTitle) }
     AXUIElementSetAttributeValue(matches[0], kAXMinimizedAttribute as CFString, kCFBooleanFalse)

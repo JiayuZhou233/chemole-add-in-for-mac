@@ -203,9 +203,6 @@ class NativeMonitorRuntime {
                 print(L("ole.exported",args[2]))
             case "ole-export", "ole-new":
                 try exportOLE(root:root,arguments:args)
-            case "apply-update":
-                try require(args.count == 2,L("update.contents"))
-                try NativeAppUpdate.apply(URL(fileURLWithPath:args[1]))
             case "run": try NativeMonitorRuntime(root:root).run()
             case "demo":
                 try require(args.count == 2 && OfficeHost(rawValue:args[1]) != nil,L("native.257"))

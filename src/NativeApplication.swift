@@ -25,22 +25,9 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
     var setupRequested = false
     var mainWindow: NSWindow!
     var setupWindow: NSWindow!
-    var statusItem: NSStatusItem?
-    var updateMenuItem: NSMenuItem!
-    var updateButton: NSButton!
     var loginCheckbox: NSButton!
     var loginNote: NSTextField!
     let loginItem = NativeLoginItem()
-    var checkingUpdates = false
-    var updateDownload: NativeUpdateDownload?
-    var updateWindow: NSWindow?
-    var updateProgress: NSProgressIndicator?
-    var updateMessage: NSTextField?
-    var updateCancelButton: NSButton?
-    var stagedUpdate: (GitHubRelease,URL)?
-    var applyingUpdate = false
-    var updateRetryRequiresAction = false
-    var preparedUpdate: URL?
     var shutdownTimeout: DispatchWorkItem?
     var helperShutdownTimeout: TimeInterval = 10
     var resumeHelperAfterShutdownFailure = false
@@ -81,7 +68,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         withExtendedLifetime(delegate) { app.run() }
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        buildApplicationMenu(); buildMainWindow(); buildSetupWindow(); installStatusItem()
+        buildApplicationMenu(); buildMainWindow(); buildSetupWindow()
         if selfTest { runInterfaceSelfTest(); return }
         if preview {
             requirements = SetupRequirements(word:true,powerpoint:true,accessibility:true,applications:true)
@@ -95,11 +82,6 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             alert(L("install.copyTitle"),L("install.copyHint")); NSApp.terminate(nil); return
         }
         updateLoginState()
-        let updateResult = work.appendingPathComponent("update-result.json")
-        if let data = try? Data(contentsOf:updateResult), let report = try? JSONSerialization.jsonObject(with:data) as? [String:String] {
-            try? FileManager.default.removeItem(at:updateResult)
-            if let error = report["error"] { alert(L("native.069"),error) }
-        }
         let completed = UserDefaults.standard.string(forKey:"setupCompletedVersion")
         let configured = UserDefaults.standard.stringArray(forKey:"configuredOfficeHosts") ?? (completed == nil ? [] : ["word","powerpoint"])
         let newHost = OfficeHost.allCases.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0.bundle) != nil && !configured.contains($0.rawValue) }
@@ -127,25 +109,6 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             let item = NSMenuItem(title:title,action:action,keyEquivalent:key); item.target = self; application.addItem(item)
         }
         NSApp.mainMenu = main
-    }
-    func installStatusItem() {
-        guard statusItem == nil else { return }
-        let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-        item.button?.title = ""; item.button?.image = NativeMenuIcon.image(); item.button?.imagePosition = .imageOnly
-        item.button?.toolTip = appName
-        let menu = NSMenu(); menu.autoenablesItems = false
-        let versionItem = NSMenuItem(title:versionTitle,action:nil,keyEquivalent:""); versionItem.isEnabled = false
-        menu.addItem(versionItem); menu.addItem(.separator())
-        for (title,action) in [(L("native.017"),#selector(checkUpdates)),(L("native.015"),#selector(showMain)),(L("native.019"),#selector(hideStatusIcon)),(L("native.016"),#selector(quitApp))] {
-            let entry = NSMenuItem(title:title,action:action,keyEquivalent:""); entry.target = self
-            if action == #selector(checkUpdates) { updateMenuItem = entry; entry.isEnabled = !checkingUpdates; entry.title = stagedUpdate == nil ? L("native.017") : L("native.023") }
-            menu.addItem(entry)
-        }
-        item.menu = menu; statusItem = item
-    }
-    @objc func hideStatusIcon() {
-        if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
-        statusItem = nil
     }
     func button(_ title:String,_ action:Selector) -> NSButton {
         let button = NSButton(title:title,target:self,action:action)
@@ -176,14 +139,13 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         let intro = label(L("native.024"))
         stack.addArrangedSubview(intro); intro.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
         let actions = NSStackView(); actions.orientation = .horizontal; actions.spacing = 12; actions.distribution = .fillEqually
-        for (title,action) in [(L("native.025"),#selector(showSetup)),(L("native.017"),#selector(checkUpdates)),(L("native.027"),#selector(installAddins))] {
+        for (title,action) in [(L("native.025"),#selector(showSetup)),(L("native.027"),#selector(installAddins)),(L("native.016"),#selector(quitApp))] {
             let entry = button(title,action); actions.addArrangedSubview(entry)
-            if action == #selector(checkUpdates) { updateButton = entry }
         }
         stack.addArrangedSubview(actions); actions.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
         loginCheckbox = NSButton(checkboxWithTitle:L("native.029"),target:self,action:#selector(toggleLoginItem))
         stack.addArrangedSubview(loginCheckbox)
-        loginNote = label(L("native.030"),size:12)
+        loginNote = label(backgroundRunNote,size:12)
         loginNote.textColor = .secondaryLabelColor
         stack.addArrangedSubview(loginNote); loginNote.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
     }
@@ -225,8 +187,12 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         finishButton = button(L("native.045"),#selector(finishSetup)); finishButton.keyEquivalent = "\r"; finishButton.isEnabled = false
         stack.addArrangedSubview(finishButton)
     }
+    var backgroundRunNote: String {
+        L("native.016") == "退出"
+            ? "关闭窗口后继续在后台运行；需要修改设置或退出时，从“应用程序”或聚焦搜索重新打开即可。"
+            : "Runs in the background after closing the window. Reopen from Applications or Spotlight to adjust settings or quit."
+    }
     @objc func showMain() {
-        installStatusItem()
         if !preview && !selfTest { updateLoginState() }
         mainWindow.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
     }
@@ -241,7 +207,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         let state = loginItem.state
         loginCheckbox.allowsMixedState = state == .requiresApproval
         loginCheckbox.state = state == .enabled ? .on : state == .requiresApproval ? .mixed : .off
-        loginNote.stringValue = state == .requiresApproval ? L("native.046") : L("native.030")
+        loginNote.stringValue = state == .requiresApproval ? L("native.046") : backgroundRunNote
     }
     @objc func toggleLoginItem() {
         guard !preview && !selfTest else { loginCheckbox.state = .off; return }
@@ -253,130 +219,6 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             updateLoginState(); alert(L("native.048"),error.localizedDescription)
         }
     }
-    @objc func checkUpdates() {
-        guard !checkingUpdates && !applyingUpdate && !quitting else { return }
-        if let stagedUpdate { updateRetryRequiresAction = false; offerUpdateInstallation(stagedUpdate.0,stagedUpdate.1); return }
-        checkingUpdates = true; updateButton.isEnabled = false; updateMenuItem.isEnabled = false
-        NativeUpdates.check(currentVersion:version) { [weak self] result in
-            guard let self else { return }
-            self.checkingUpdates = false; self.updateButton.isEnabled = true; self.updateMenuItem.isEnabled = true
-            switch result {
-            case .success(let release):
-                if let latest = release.version, let current = ReleaseVersion(self.version), latest > current {
-                    if self.alert(L("native.049",release.tag_name),L("native.050",self.version),confirm:L("native.051"),cancel:true) { self.downloadUpdate(release) }
-                } else { self.alert(L("native.052"),L("native.053",self.version,release.tag_name)) }
-            case .failure(let error): self.alert(L("native.054"),error.localizedDescription)
-            }
-        }
-    }
-    func setUpdateControls(enabled:Bool) {
-        updateButton.isEnabled = enabled; updateMenuItem.isEnabled = enabled
-        let title = stagedUpdate == nil ? L("native.017") : L("native.023")
-        updateButton.title = title; updateMenuItem.title = title
-    }
-    func showUpdateDownloadProgress(_ tag:String) {
-        let window = self.window(L("native.057",appName),width:560,height:210)
-        // The download can be cancelled without affecting the running helper.
-        window.styleMask.remove(.closable)
-        let stack = contentStack(window), message = label(L("native.058",tag),size:14,bold:true)
-        let progress = NSProgressIndicator(); progress.style = .bar; progress.isIndeterminate = false; progress.maxValue = 1
-        stack.addArrangedSubview(message); stack.addArrangedSubview(progress)
-        progress.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
-        let cancel = NSButton(title:L("native.059"),target:self,action:#selector(cancelUpdateDownload)); cancel.bezelStyle = .rounded
-        stack.addArrangedSubview(cancel)
-        updateWindow = window; updateProgress = progress; updateMessage = message; updateCancelButton = cancel
-        window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true)
-    }
-    func closeUpdateProgress() {
-        updateWindow?.orderOut(nil); updateWindow = nil; updateProgress = nil; updateMessage = nil; updateCancelButton = nil
-    }
-    func showUpdateInstallationProgress(_ key:String) {
-        if updateWindow == nil { showUpdateDownloadProgress(stagedUpdate?.0.tag_name ?? version) }
-        updateMessage?.stringValue = L(key)
-        updateProgress?.isIndeterminate = true; updateProgress?.startAnimation(nil)
-        updateCancelButton?.isEnabled = false
-        recordUpdateStatus(key)
-    }
-    func recordUpdateStatus(_ phase:String,error:String? = nil) {
-        var status = ["phase":phase,"version":stagedUpdate?.0.tag_name ?? version]
-        if let error { status["error"] = error }
-        try? JSONSerialization.data(withJSONObject:status).write(to:work.appendingPathComponent("update-status.json"),options:.atomic)
-    }
-    func downloadUpdate(_ release:GitHubRelease) {
-        do {
-            let asset = try release.installer()
-            checkingUpdates = true; setUpdateControls(enabled:false)
-            showUpdateDownloadProgress(release.tag_name)
-            let download = NativeUpdateDownload(asset:asset,directory:work.appendingPathComponent("updates"),progress:{ [weak self] fraction in
-                self?.updateProgress?.doubleValue = fraction ?? 0
-                self?.updateMessage?.stringValue = L("native.060",release.tag_name,Int((fraction ?? 0)*100))
-            },completion:{ [weak self] result in
-                guard let self else { return }
-                self.updateDownload = nil; self.checkingUpdates = false
-                guard !self.quitting else { return }
-                switch result {
-                case .success(let file): self.stagedUpdate = (release,file); self.updateRetryRequiresAction = false; self.setUpdateControls(enabled:true); self.offerUpdateInstallation(release,file)
-                case .failure(let error):
-                    self.closeUpdateProgress()
-                    self.setUpdateControls(enabled:true)
-                    if (error as NSError).domain != NSURLErrorDomain || (error as NSError).code != NSURLErrorCancelled { self.alert(L("native.061"),error.localizedDescription) }
-                }
-            })
-            updateDownload = download; download.start()
-        } catch { checkingUpdates = false; setUpdateControls(enabled:true); alert(L("native.062"),error.localizedDescription) }
-    }
-    @objc func cancelUpdateDownload() { updateDownload?.cancel() }
-    var canApplyUpdate:Bool {
-        let activity = helper.flatMap { HelperActivity.read(work:work,pid:$0.processIdentifier) }
-        let state = (try? Data(contentsOf:work.appendingPathComponent("monitor-state.json")))
-            .flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] } ?? [:]
-        return UpdateInstallationPolicy.canInstall(activity:activity,state:state)
-    }
-    func offerUpdateInstallation(_ release:GitHubRelease,_ file:URL) {
-        guard !applyingUpdate && !quitting else { return }
-        guard canApplyUpdate else {
-            closeUpdateProgress()
-            updateButton.title = L("update.waiting"); updateMenuItem.title = L("update.waiting")
-            return
-        }
-        applyingUpdate = true; setUpdateControls(enabled:false)
-        showUpdateInstallationProgress("update.preparing")
-        let current = Bundle.main.bundleURL, updateWork = work, worker = root.appendingPathComponent("build/chemoffice")
-        DispatchQueue.global(qos:.utility).async { [weak self] in
-            let prepared:Result<URL,Error> = Result {
-                try NativeUpdateDownload.verify(file,asset:release.installer())
-                return try NativeAppUpdate.prepare(archive:file,release:release,current:current,work:updateWork,workerSource:worker)
-            }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                guard !self.quitting else {
-                    if case .success(let request) = prepared { try? FileManager.default.removeItem(at:request.deletingLastPathComponent()) }
-                    return
-                }
-                do {
-                    let request = try prepared.get()
-                    // Preparing an archive runs in the background. A drawing
-                    // opened meanwhile must finish before the app can restart.
-                    guard self.canApplyUpdate else {
-                        try? FileManager.default.removeItem(at:request.deletingLastPathComponent())
-                        self.applyingUpdate = false; self.setUpdateControls(enabled:true)
-                        self.closeUpdateProgress()
-                        self.updateButton.title = L("update.waiting"); self.updateMenuItem.title = L("update.waiting")
-                        return
-                    }
-                    self.preparedUpdate = request
-                    self.showUpdateInstallationProgress("update.stopping")
-                    NSApp.terminate(nil)
-                } catch {
-                    self.recordUpdateStatus("failed",error:error.localizedDescription)
-                    self.applyingUpdate = false; self.stagedUpdate = nil
-                    self.closeUpdateProgress()
-                    self.setUpdateControls(enabled:true); self.alert(L("native.069"),error.localizedDescription)
-                }
-            }
-        }
-    }
-
     func setDetail(_ key:String,_ text:String,complete:Bool) {
         details[key]?.stringValue = text; details[key]?.textColor = complete ? .systemGreen : .secondaryLabelColor
     }
@@ -393,30 +235,19 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
     }
     func runInterfaceSelfTest() {
         func buttons(_ view:NSView) -> [NSButton] { (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons($0) } }
-        let expectedMain = [L("native.025"),L("native.017"),L("native.027"),L("native.029")]
+        let expectedMain = [L("native.025"),L("native.027"),L("native.016"),L("native.029")]
         let initiallyBlocked = !finishButton.isEnabled
         for key in OfficeHost.names { setDetail(key,L("native.013"),complete:true) }
         setDetail("accessibility",L("native.014"),complete:true)
         renderSetup(ready:true)
-        let menu = statusItem!.menu!
         func texts(_ view:NSView) -> [String] { (view as? NSTextField).map { [$0.stringValue] } ?? view.subviews.flatMap { texts($0) } }
-        showUpdateDownloadProgress("v1.3.2")
-        let updateInterfaceValid = updateProgress?.style == .bar && updateProgress?.isIndeterminate == false
-            && updateWindow?.styleMask.contains(.closable) == false
-            && buttons(updateWindow!.contentView!).map(\.title) == [L("native.059")]
-            && responds(to:#selector(cancelUpdateDownload))
-        updateWindow?.orderOut(nil)
-        var valid = updateInterfaceValid
-            && !texts(mainWindow.contentView!).contains { $0.contains(L("native.076")) || $0.contains("v"+version) }
+        var valid = !texts(mainWindow.contentView!).contains { $0.contains(L("native.076")) || $0.contains("v"+version) }
             && buttons(mainWindow.contentView!).map(\.title) == expectedMain
             && details.count == 5 && buttons(setupWindow.contentView!).count == 6
-            && menu.items.filter { $0.action != nil }.map(\.title) == [L("native.017"),L("native.015"),L("native.019"),L("native.016")]
-            && menu.items.first?.title == versionTitle && menu.items.first?.isEnabled == false
-            && statusItem?.button?.title == "" && statusItem?.button?.image?.isTemplate == true
             && initiallyBlocked && finishButton.isEnabled && NSApp.activationPolicy() == .accessory
             && Bundle.main.object(forInfoDictionaryKey:"LSUIElement") as? Bool == true
             && configurationButtons.allSatisfy { $0.target === self && $0.action != nil && responds(to:$0.action!) }
-            && ["build/chemoffice","build/event-monitor","office/addin/manifest.xml","assets/demo.cdxml","assets/banner.svg","assets/menu-bar-icon.png"].allSatisfy { FileManager.default.fileExists(atPath:root.appendingPathComponent($0).path) }
+            && ["build/chemoffice","build/event-monitor","office/addin/manifest.xml","assets/demo.cdxml","assets/banner.svg"].allSatisfy { FileManager.default.fileExists(atPath:root.appendingPathComponent($0).path) }
             && !mainWindow.contentView!.subviews.flatMap(\.subviews).contains { $0.identifier?.rawValue == "brand-banner" }
         var failure = HelperActivity()
         failure.operation = "save"; failure.error = "Test write-back failure"; failure.editing = true
@@ -426,12 +257,10 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             && failureDialog.informativeText.contains(L("operation.keepDraft"))
             && failureDialog.alertStyle == .warning && failureDialog.buttons.count == 1
             && !setupWindow.isVisible
-        hideStatusIcon(); valid = valid && statusItem == nil
-        installStatusItem(); valid = valid && statusItem != nil
         if let destination = ProcessInfo.processInfo.environment["CFM_UI_SNAPSHOTS"] {
             do {
                 let directory = URL(fileURLWithPath:destination); try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-                for (name,window) in [("main",mainWindow!),("setup",setupWindow!),("update",updateWindow!)] {
+                for (name,window) in [("main",mainWindow!),("setup",setupWindow!)] {
                     window.contentView!.layoutSubtreeIfNeeded()
                     let view = window.contentView!, bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds)!
                     view.cacheDisplay(in:view.bounds,to:bitmap)
@@ -440,11 +269,9 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
                     let flattened = NSBitmapImageRep(data:picture.tiffRepresentation!)!
                     try flattened.representation(using:.png,properties:[:])!.write(to:directory.appendingPathComponent(name+".png"))
                 }
-                let icon = NSBitmapImageRep(data:NativeMenuIcon.image().tiffRepresentation!)!
-                try icon.representation(using:.png,properties:[:])!.write(to:directory.appendingPathComponent("menu-bar-icon.png"))
             } catch { valid = false; print("FAIL UI snapshots: \(error)") }
         }
-        print(valid ? "PASS menu bar startup, three main actions, no main status paragraph, login checkbox, five setup checks, version menu, hidden-icon recovery and completion gate" : "FAIL native app interface self-test")
+        print(valid ? "PASS background startup, three main actions (setup/repair/quit), no menu bar icon, no update UI, login checkbox, five setup checks and completion gate" : "FAIL native app interface self-test")
         exit(valid ? 0 : 1)
     }
     func refreshSetup(force:Bool = false) {
@@ -460,10 +287,6 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
         } else { latestActivity = nil }
         let ready = readyForUse
         if setupWindow.isVisible || !ready || force { renderSetup(ready:ready) }
-        if let stagedUpdate, !applyingUpdate && !updateRetryRequiresAction {
-            let status = (try? Data(contentsOf:work.appendingPathComponent("monitor-state.json"))).flatMap { try? JSONSerialization.jsonObject(with:$0) as? [String:Any] } ?? [:]
-            if UpdateInstallationPolicy.canInstall(activity:latestActivity,state:status) { offerUpdateInstallation(stagedUpdate.0,stagedUpdate.1); return }
-        }
         let checkInterval: TimeInterval = requirements.satisfied ? (setupWindow.isVisible ? 15 : 60) : 1
         guard !checking, force || officeAccessRepairRequested || Date().timeIntervalSince(lastCheck) >= checkInterval else { return }
         checking = true; lastCheck = Date()
@@ -635,22 +458,14 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
     }
     @objc func quitApp() { NSApp.terminate(nil) }
     func shutdownFailed(_ error:Error) {
-        let isUpdate = applyingUpdate || stagedUpdate != nil
         shutdownTimeout?.cancel(); shutdownTimeout = nil
-        if let preparedUpdate { try? FileManager.default.removeItem(at:preparedUpdate.deletingLastPathComponent()) }
-        preparedUpdate = nil; quitting = false; applyingUpdate = false
-        // Keep the download for an explicit retry; polling must not retry a
-        // failed installation continuously or restart a stopped helper early.
-        updateRetryRequiresAction = true
+        quitting = false
         if resumeHelperAfterShutdownFailure { startup.resume() }
         resumeHelperAfterShutdownFailure = false
-        closeUpdateProgress(); setUpdateControls(enabled:true)
-        recordUpdateStatus("failed",error:error.localizedDescription)
-        alert(isUpdate ? L("native.069") : L("app.quitFailed"),error.localizedDescription)
+        alert(L("app.quitFailed"),error.localizedDescription)
         refreshSetup(force:true)
     }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
-        updateDownload?.cancel()
         if let helper, helper.isRunning {
             if !quitting {
                 quitting = true; resumeHelperAfterShutdownFailure = startup.wantsRunning
@@ -659,7 +474,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
                     // Exit can race its main-queue callback. Leave that callback
                     // to finish shutdown when the process has already stopped.
                     guard helper.isRunning else { return }
-                    self.shutdownFailed(UpdateCheckError(message:self.applyingUpdate ? L("update.stopFailed") : L("app.stopFailed")))
+                    self.shutdownFailed(ChemOfficeError(L("app.stopFailed")))
                 }
                 shutdownTimeout = timeout
                 DispatchQueue.main.asyncAfter(deadline:.now()+helperShutdownTimeout,execute:timeout)
@@ -671,13 +486,6 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate {
             return .terminateCancel
         }
         shutdownTimeout?.cancel(); shutdownTimeout = nil
-        do {
-            if let preparedUpdate {
-                showUpdateInstallationProgress("update.restarting")
-                try NativeAppUpdate.launchWorker(preparedUpdate)
-                self.preparedUpdate = nil
-            }
-        } catch { shutdownFailed(error); return .terminateCancel }
         timer?.invalidate()
         return .terminateNow
     }

@@ -91,24 +91,31 @@
       <td align="center">🟡 复制可编辑</td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">❌ 不可编辑</td>
-      <td align="center">❌ 不可编辑<br><em>(回写为载体 SVG；若本机同时安装了 ChemDraw，或按来源 6 方式，均可转为 🟢 双击可编辑)</em></td>
+      <td align="center">❌ 不可编辑<br><em>(回写为载体 SVG；若本机同时安装了 ChemDraw，或按来源 7 方式，均可转为 🟢 双击可编辑)</em></td>
     </tr>
     <tr>
       <td><strong>4. Mac InDraw（无插件）</strong><br><em>(旧版 Mac PDF，嵌 <code>.int</code>)</em></td>
       <td align="center">🟡 复制可编辑</td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">❌ 不可编辑</td>
-      <td align="center">❌ 不可编辑<br><em>(升级为 <code>.int</code> OLE；可按来源 6 方式转为 🟢 双击可编辑)</em></td>
+      <td align="center">❌ 不可编辑<br><em>(升级为 <code>.int</code> OLE；可按来源 7 方式转为 🟢 双击可编辑)</em></td>
     </tr>
     <tr>
-      <td><strong>5. Mac InDraw（含插件，日常快捷）</strong><br><em>(直接 <code>⌘C → Office ⌘V</code>，<code>.int</code> OLE)</em></td>
+      <td><strong>5. Mac ChemDraw（含插件）</strong><br><em>(直接 <code>⌘C → Office ⌘V</code>，标准 <code>.cdx</code> OLE)</em></td>
       <td align="center">❌ 不可编辑</td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">/</td>
-      <td align="center">❌ 不可编辑<br><em>(写为 <code>.int</code> OLE；可按来源 6 方式转为 🟢 双击可编辑)</em></td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE，自然尺寸不缩小)</em></td>
     </tr>
     <tr>
-      <td><strong>6. Mac InDraw（含插件，跨平台兼容）</strong><br><em>(另存 <code>.cdx</code> → 访达 <code>⌘C → Office ⌘V</code>，<code>.cdx</code> OLE)</em></td>
+      <td><strong>6. Mac InDraw（含插件，日常快捷）</strong><br><em>(直接 <code>⌘C → Office ⌘V</code>，<code>.int</code> OLE)</em></td>
+      <td align="center">❌ 不可编辑</td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center">/</td>
+      <td align="center">❌ 不可编辑<br><em>(写为 <code>.int</code> OLE；可按来源 7 方式转为 🟢 双击可编辑)</em></td>
+    </tr>
+    <tr>
+      <td><strong>7. 任意软件另存的 <code>.cdx</code> 文件（含插件，跨平台通用）</strong><br><em>(访达 <code>⌘C → Office ⌘V</code>，标准 <code>.cdx</code> OLE)</em></td>
       <td align="center">❌ 不可编辑</td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">/</td>
@@ -118,8 +125,8 @@
 </table>
 
 > **说明**：
-> - **纯 InDraw 环境提示**：通过来源 6 从访达粘贴外部 `.cdx` 文件时，若本机未安装 ChemDraw，需先在 InDraw 中打开并保存一次该 `.cdx` 文件以生成 SVG 预览缓存。
-> - **使用建议**：日常自用或与同样使用 InDraw 的伙伴协作，直接使用 **来源 5（`⌘C → ⌘V`）** 最快捷；需要发给仅安装 ChemDraw 的 Windows 用户时，使用 **来源 6（另存 `.cdx` 后访达 `⌘C → ⌘V`）** 或编辑已有 `.cdx` 文档，即可在 Win + ChemDraw 中原生双击编辑。
+> - **纯 InDraw 环境提示**：通过来源 7 从访达粘贴非本机 InDraw 刚保存的外部 `.cdx` 文件时，若本机未安装 ChemDraw，需先在 InDraw 中打开并保存一次该 `.cdx` 文件以生成 SVG 预览缓存（由本机 InDraw 直接另存的 `.cdx` 无需此步）。
+> - **使用建议**：日常自用或与同样使用 InDraw 的伙伴协作，直接使用 **来源 6（`⌘C → ⌘V`）** 最快捷；需要发给仅安装 ChemDraw 的 Windows 用户时，使用 **来源 7（另存 `.cdx` 后访达 `⌘C → ⌘V`）** 或编辑已有 `.cdx` 文档，即可在 Win + ChemDraw 中原生双击编辑。
 
 ---
 

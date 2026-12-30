@@ -92,24 +92,31 @@ The table below is for users running **Mac + MS Office + InDraw**, comparing loc
       <td align="center">🟡 Copy-to-editor editable</td>
       <td align="center"><strong>🟢 Double-click editable</strong></td>
       <td align="center">❌ Not editable</td>
-      <td align="center">❌ Not editable<br><em>(Saved as carrier SVG; becomes 🟢 if ChemDraw is also installed locally, or via Source 6 workflow)</em></td>
+      <td align="center">❌ Not editable<br><em>(Saved as carrier SVG; becomes 🟢 if ChemDraw is also installed locally, or via Source 7 workflow)</em></td>
     </tr>
     <tr>
       <td><strong>4. Mac InDraw (no add-in)</strong><br><em>(Legacy Mac PDF with embedded <code>.int</code>)</em></td>
       <td align="center">🟡 Copy-to-editor editable</td>
       <td align="center"><strong>🟢 Double-click editable</strong></td>
       <td align="center">❌ Not editable</td>
-      <td align="center">❌ Not editable<br><em>(Upgraded to <code>.int</code> OLE; use Source 6 workflow for 🟢)</em></td>
+      <td align="center">❌ Not editable<br><em>(Upgraded to <code>.int</code> OLE; use Source 7 workflow for 🟢)</em></td>
     </tr>
     <tr>
-      <td><strong>5. Mac InDraw (with add-in, quick paste)</strong><br><em>(Direct <code>⌘C → Office ⌘V</code>, <code>.int</code> OLE)</em></td>
+      <td><strong>5. Mac ChemDraw (with add-in)</strong><br><em>(Direct <code>⌘C → Office ⌘V</code>, standard <code>.cdx</code> OLE)</em></td>
       <td align="center">❌ Not editable</td>
       <td align="center"><strong>🟢 Double-click editable</strong></td>
       <td align="center">/</td>
-      <td align="center">❌ Not editable<br><em>(Saved as <code>.int</code> OLE; use Source 6 workflow for 🟢)</em></td>
+      <td align="center"><strong>🟢 Double-click editable</strong><br><em>(Standard <code>.cdx</code> OLE, natural scale preserved)</em></td>
     </tr>
     <tr>
-      <td><strong>6. Mac InDraw (with add-in, cross-platform)</strong><br><em>(Save <code>.cdx</code> → Finder <code>⌘C → Office ⌘V</code>, <code>.cdx</code> OLE)</em></td>
+      <td><strong>6. Mac InDraw (with add-in, quick paste)</strong><br><em>(Direct <code>⌘C → Office ⌘V</code>, <code>.int</code> OLE)</em></td>
+      <td align="center">❌ Not editable</td>
+      <td align="center"><strong>🟢 Double-click editable</strong></td>
+      <td align="center">/</td>
+      <td align="center">❌ Not editable<br><em>(Saved as <code>.int</code> OLE; use Source 7 workflow for 🟢)</em></td>
+    </tr>
+    <tr>
+      <td><strong>7. Saved <code>.cdx</code> file from any editor (with add-in, cross-platform)</strong><br><em>(Finder <code>⌘C → Office ⌘V</code>, standard <code>.cdx</code> OLE)</em></td>
       <td align="center">❌ Not editable</td>
       <td align="center"><strong>🟢 Double-click editable</strong></td>
       <td align="center">/</td>
@@ -119,8 +126,8 @@ The table below is for users running **Mac + MS Office + InDraw**, comparing loc
 </table>
 
 > **Notes**:
-> - **InDraw-only environments**: When pasting an external `.cdx` file from Finder via Source 6 on a Mac without ChemDraw installed, open and save that `.cdx` file once in InDraw first so its SVG preview cache is populated.
-> - **Recommended workflow**: For personal Mac use or collaborating with InDraw users, **Source 5 (`⌘C → ⌘V`)** is the fastest path; when sharing with Windows users who only have ChemDraw installed, use **Source 6 (Save as `.cdx` → Finder `⌘C → ⌘V`)** or edit existing `.cdx` documents to ensure native double-click editing on Win + ChemDraw.
+> - **InDraw-only environments**: When pasting an external `.cdx` file (not saved by local InDraw) from Finder via Source 7 on a Mac without ChemDraw installed, open and save that `.cdx` file once in InDraw first so its SVG preview cache is populated (files saved directly by local InDraw work immediately).
+> - **Recommended workflow**: For personal Mac use or collaborating with InDraw users, **Source 6 (`⌘C → ⌘V`)** is the fastest path; when sharing with Windows users who only have ChemDraw installed, use **Source 7 (Save as `.cdx` → Finder `⌘C → ⌘V`)** or edit existing `.cdx` documents to ensure native double-click editing on Win + ChemDraw.
 
 ---
 

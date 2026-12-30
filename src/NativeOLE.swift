@@ -457,19 +457,14 @@ enum ChemDrawOLE {
     static func chemDrawExtentEMU(source:Data, vector:Data) -> (width:Int, height:Int)? {
         guard source.starts(with:Data("VjCD0100".utf8)),
               let aspect = try? svgAspect(vector), aspect.isFinite, aspect > 0 else { return nil }
-        let cdxBounds = (try? ChemDrawSourceSettings(source))?.drawingBounds
-        var svgWidth: Double? = nil
-        if let doc = try? xml(vector), let root = doc.rootElement() {
-            let vb = attribute(root,"viewBox").replacingOccurrences(of:",",with:" ")
-                .split(whereSeparator:\.isWhitespace).compactMap { Double($0) }
-            if vb.count == 4, vb[2].isFinite, vb[2] > 0 { svgWidth = vb[2] }
-        }
+        let cdxNaturalW = chemDrawNaturalWidth(source)
+        let svgWidth = svgViewBoxWidth(vector)
         let widthPt: Double
-        if let cdxW = cdxBounds?.width, cdxW.isFinite, cdxW > 0 {
-            if let svgW = svgWidth, svgW >= cdxW * 0.85, svgW <= cdxW * 1.45 {
+        if let cdxW = cdxNaturalW, cdxW.isFinite, cdxW > 0 {
+            if let svgW = svgWidth, svgW >= cdxW * 0.75, svgW <= cdxW * 1.35 {
                 widthPt = svgW
             } else {
-                widthPt = cdxW + 4.0
+                widthPt = cdxW
             }
         } else if let svgW = svgWidth {
             widthPt = svgW
@@ -553,11 +548,11 @@ enum ChemDrawOLE {
             replacements[streams["\u{1}Ole"]!] = ole
         }
         var extentHimetric: (width:Int, height:Int)? = nil
-        if let bounds = (try? ChemDrawSourceSettings(source))?.drawingBounds,
-           bounds.width.isFinite, bounds.width > 0,
+        if let widthPt = chemDrawNaturalWidth(source),
+           widthPt.isFinite, widthPt > 0,
            let bitmap = try? renderImage(preview), bitmap.pixelsWide > 0, bitmap.pixelsHigh > 0 {
             let aspect = Double(bitmap.pixelsHigh) / Double(bitmap.pixelsWide)
-            let hmW = max(35, Int(((bounds.width + 4.0) * 2540.0 / 72.0).rounded()))
+            let hmW = max(35, Int((widthPt * 2540.0 / 72.0).rounded()))
             let hmH = max(35, Int((Double(hmW) * aspect).rounded()))
             extentHimetric = (hmW, hmH)
         }

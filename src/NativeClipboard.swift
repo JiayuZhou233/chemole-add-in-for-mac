@@ -1,6 +1,49 @@
 // SPDX-License-Identifier: Apache-2.0
 import Cocoa
 
+private let copiedFileCacheLock = NSLock()
+private var copiedFileCache: (board: ObjectIdentifier, generation: Int, result: (ext: String, url: URL, data: Data)?)?
+
+private func copiedChemicalFile(on board: NSPasteboard, generation: Int) -> (ext: String, url: URL, data: Data)? {
+    let boardID = ObjectIdentifier(board)
+    copiedFileCacheLock.lock()
+    if let cached = copiedFileCache, cached.board == boardID, cached.generation == generation {
+        copiedFileCacheLock.unlock()
+        return cached.result
+    }
+    copiedFileCacheLock.unlock()
+
+    func store(_ value: (ext: String, url: URL, data: Data)?) -> (ext: String, url: URL, data: Data)? {
+        copiedFileCacheLock.lock()
+        copiedFileCache = (boardID, generation, value)
+        copiedFileCacheLock.unlock()
+        return value
+    }
+
+    let items = board.pasteboardItems ?? []
+    var candidateURL: URL? = nil
+    if items.count == 1, let raw = items[0].string(forType: .fileURL), let parsed = URL(string: raw), parsed.isFileURL {
+        candidateURL = parsed.standardizedFileURL
+    } else if items.count <= 1,
+              let paths = board.propertyList(forType: NSPasteboard.PasteboardType("NSFilenamesPboardType")) as? [String],
+              paths.count == 1 {
+        candidateURL = URL(fileURLWithPath: paths[0]).standardizedFileURL
+    }
+    guard let url = candidateURL else { return store(nil) }
+    let ext = url.pathExtension.lowercased()
+    guard ext == "cdx" || ext == "cdxml" else { return store(nil) }
+    guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+          values.isRegularFile == true,
+          let size = values.fileSize, size > 0, size <= 8 * 1024 * 1024,
+          let data = try? Data(contentsOf: url) else { return store(nil) }
+    if ext == "cdx" {
+        guard data.count >= 30, data.starts(with: Data("VjCD0100".utf8)) else { return store(nil) }
+        return store(("cdx", url, data))
+    }
+    guard let text = String(data: data, encoding: .utf8), text.range(of: "<CDXML", options: .caseInsensitive) != nil else { return store(nil) }
+    return store(("cdxml", url, data))
+}
+
 func chemicalClipboard(_ board: NSPasteboard = .general) -> (String, Data, Int)? {
     let generation = board.changeCount
     for name in ["com.revvity.chemdraw.cdx-clipboard", "com.perkinelmer.chemdraw.cdx-clipboard", "com.cambridgesoft.chemdraw.cdx-clipboard", "CorePasteboardFlavorType 0x43444946"] {
@@ -25,6 +68,9 @@ func chemicalClipboard(_ board: NSPasteboard = .general) -> (String, Data, Int)?
             return ("svg", data, generation)
         }
     }
+    if let file = copiedChemicalFile(on: board, generation: generation), board.changeCount == generation {
+        return (file.ext == "cdx" ? "cdx-file" : "cdxml-file", file.data, generation)
+    }
     return nil
 }
 
@@ -46,6 +92,12 @@ func captureChemicalClipboard(_ directory: URL, _ item: (String, Data, Int), boa
                 try png.write(to: directory.appendingPathComponent("preview.png"))
                 break
             }
+        }
+    } else if item.0 == "cdx-file" || item.0 == "cdxml-file" {
+        let filename = item.0 == "cdx-file" ? "source.cdx" : "source.cdxml"
+        try item.1.write(to: directory.appendingPathComponent(filename))
+        if let file = copiedChemicalFile(on: board, generation: item.2) {
+            try Data(file.url.path.utf8).write(to: directory.appendingPathComponent("source-path.txt"))
         }
     } else {
         // Capture only immutable chemistry on the event tap. NativeBridge exports

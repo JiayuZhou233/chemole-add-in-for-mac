@@ -531,6 +531,7 @@ on run argv
             set pictureLeft to left position of oldPic
             set pictureTop to top of oldPic
             set pictureWidth to width of oldPic
+            if (count of argv) >= 7 then set pictureWidth to pictureWidth * ((item 7 of argv) as real)
             set pictureHeight to height of oldPic
             if (count of argv) >= 6 then set pictureHeight to pictureWidth * ((item 6 of argv) as real)
             set newPic to make new picture at end of s with properties {file name:item 4 of argv, left position:pictureLeft, top:pictureTop, width:pictureWidth, height:pictureHeight}

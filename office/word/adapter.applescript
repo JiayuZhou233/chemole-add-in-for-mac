@@ -321,6 +321,7 @@ on run argv
             set originalMarker to alternative text of oldPic
             set originalCount to count inline shapes of d
             set pictureWidth to width of oldPic
+            if (count argv) >= 10 then set pictureWidth to (item 10 of argv) as real
             -- Create the staging document without a visible window. Hiding a
             -- newly created window afterwards lets Word paint its intermediate
             -- original/replacement layout before it disappears.
@@ -457,6 +458,7 @@ on run argv
             set oldPic to inline shape originalIndex of d
             set oldTag to alternative text of oldPic
             set w to width of oldPic
+            if (count of argv) >= 7 then set w to w * ((item 7 of argv) as real)
             set h to height of oldPic
             if (count of argv) >= 6 then set h to w * ((item 6 of argv) as real)
             make new inline picture at text object of oldPic with properties {file name:item 4 of argv, link to file:false, save with document:true}

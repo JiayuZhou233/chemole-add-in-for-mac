@@ -153,16 +153,22 @@ class NativeBridge {
         try writeState(pasteState)
         defer { try? writeState() }
         let sourcePath = snapshot.appendingPathComponent("source.cdx")
+        let cdxmlPath = snapshot.appendingPathComponent("source.cdxml")
         let intPath = snapshot.appendingPathComponent("source.int")
         let capturedPath = snapshot.appendingPathComponent("carrier.svg")
-        let source: Data
-        if FileManager.default.fileExists(atPath:sourcePath.path) { source = try Data(contentsOf:sourcePath); try validateSource(source) }
-        else if FileManager.default.fileExists(atPath:intPath.path) { source = try Data(contentsOf:intPath); try validateSource(source) }
-        else { source = try decodeSource(readCarrier(Data(contentsOf:capturedPath))).source }
+        let originalFilePath: URL? = (try? String(contentsOf:snapshot.appendingPathComponent("source-path.txt"),encoding:.utf8))
+            .map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : URL(fileURLWithPath:$0) }
+        let rawSource: Data
+        if FileManager.default.fileExists(atPath:sourcePath.path) { rawSource = try normalizeCDXHeader(Data(contentsOf:sourcePath)); try validateSource(rawSource) }
+        else if FileManager.default.fileExists(atPath:cdxmlPath.path) { rawSource = try Data(contentsOf:cdxmlPath); try validateSource(rawSource) }
+        else if FileManager.default.fileExists(atPath:intPath.path) { rawSource = try Data(contentsOf:intPath); try validateSource(rawSource) }
+        else { rawSource = try decodeSource(readCarrier(Data(contentsOf:capturedPath))).source }
         let id = UUID().uuidString.lowercased(), vectorPath = snapshot.appendingPathComponent("native.svg")
         let vector: Data
+        var renderSourcePath: URL? = nil
         if FileManager.default.fileExists(atPath:capturedPath.path), try hasVectors(xml(Data(contentsOf:capturedPath))) { vector = try Data(contentsOf:capturedPath) }
-        else if isInDrawIntSource(source) {
+        else if isInDrawIntSource(rawSource) {
             let pdfPath = snapshot.appendingPathComponent("preview.pdf")
             let pngPath = snapshot.appendingPathComponent("preview.png")
             if FileManager.default.fileExists(atPath:pdfPath.path),
@@ -176,8 +182,18 @@ class NativeBridge {
             }
         }
         else {
-            let path = snapshot.appendingPathComponent(source.starts(with:Data("VjCD0100".utf8)) ? "render.cdx" : "render.cdxml")
-            try source.write(to:path); try automation.renderVector(path,vectorPath); vector = try Data(contentsOf:vectorPath)
+            let path = snapshot.appendingPathComponent(rawSource.starts(with:Data("VjCD0100".utf8)) ? "render.cdx" : "render.cdxml")
+            renderSourcePath = path
+            try rawSource.write(to:path); try automation.renderVector(path,vectorPath,livePath:originalFilePath); vector = try Data(contentsOf:vectorPath)
+        }
+        let source: Data
+        if automation.supportsNativeOLE(in:host), automation.supportsNativeOLEWrite,
+           !rawSource.starts(with:Data("VjCD0100".utf8)), !isInDrawIntSource(rawSource),
+           let renderPath = renderSourcePath,
+           let convertedCDX = automation.convertCDXMLToCDX(renderPath) {
+            source = convertedCDX
+        } else {
+            source = rawSource
         }
         try vector.write(to:vectorPath)
         let expected = try renderPNG(vector), carrier = try createCarrier(source,id:id,vector:vector)
@@ -429,15 +445,18 @@ class NativeBridge {
                 ?? payload(current.host,current.document,current.id)
             try require(oldTag == current.originalTag || oldTag == newTag,L("native.143"))
             let vector = try Data(contentsOf:image.deletingPathExtension().appendingPathExtension("svg"))
+            let oldSource = try decodeSource(current.originalTag).source
+            let oldCachedSVG = try? Data(contentsOf:work.appendingPathComponent("figures/\(current.id)/\(sha256(oldSource)).svg"))
+            let widthScale = proportionalWidthScale(oldSource:oldSource,newSource:writeSource,oldVector:oldCachedSVG,newVector:vector)
             let carrier = try createCarrier(writeSource,id:current.id,vector:vector)
             try carrier.svg.write(to:directory.appendingPathComponent("figure-\(UUID().uuidString).svg"))
             let marker = try cacheFigure(carrier.svg)
             if nativeOLE {
                 let object = try ChemDrawOLE.create(source:writeSource,preview:expected,original:original)
-                try automation.transferOLE("ole-update",arguments:[current.document,current.id,marker,String(try svgAspect(carrier.svg))],object:object,vector:vector,host:current.host,restoreFocus:!closing)
+                try automation.transferOLE("ole-update",arguments:[current.document,current.id,marker,String(try svgAspect(carrier.svg))],object:object,vector:vector,host:current.host,restoreFocus:!closing,widthScale:widthScale)
             } else {
                 let preview = try officePreview(current.host,carrier.svg)
-                _ = try automation.office("update",current.host,[current.document,current.id,preview.path,marker,String(try svgAspect(carrier.svg))])
+                _ = try automation.office("update",current.host,[current.document,current.id,preview.path,marker,String(try svgAspect(carrier.svg)),String(widthScale)])
             }
             current.originalTag = newTag; session = current; try writeState()
             let evidence = try verify(current.document,current.host,current.id,writeSource,expected)

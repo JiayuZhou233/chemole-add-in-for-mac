@@ -116,11 +116,143 @@ func validateSource(_ source: Data) throws {
     try require(try xml(source).rootElement()?.name == "CDXML", L("native.156"))
 }
 func normalizeCDXHeader(_ source: Data) -> Data {
-    guard source.starts(with: Data("VjCD0100".utf8)), source.count >= 28,
-          source[8..<12] == Data([0, 0, 0, 0]) else { return source }
+    guard source.starts(with: Data("VjCD0100".utf8)), source.count >= 28 else { return source }
     var normalized = source
-    normalized.replaceSubrange(8..<12, with: Data([0x04, 0x03, 0x02, 0x01]))
+    if normalized[8..<12] == Data([0, 0, 0, 0]) {
+        normalized.replaceSubrange(8..<12, with: Data([0x04, 0x03, 0x02, 0x01]))
+    }
+    // InDraw writes 16 reserved zero bytes before kCDXObj_Document (0x8000) instead
+    // of the standard 10 bytes, placing 0x8000 at offset 28 instead of 22.
+    if normalized.count >= 34,
+       normalized[22..<28] == Data([0, 0, 0, 0, 0, 0]),
+       normalized[28] == 0x00, normalized[29] == 0x80 {
+        normalized.removeSubrange(22..<28)
+    }
     return normalized
+}
+func chemDrawNaturalWidth(_ source: Data) -> Double? {
+    if let bounds = (try? ChemDrawSourceSettings(source))?.drawingBounds,
+       bounds.width.isFinite, bounds.width > 0 {
+        return bounds.width + 4.0
+    }
+    if source.starts(with: Data("VjCD0100".utf8)) {
+        let normalized = normalizeCDXHeader(source)
+        var offset = 22, objects = [Int]()
+        var minX = Double.infinity, maxX = -Double.infinity
+        while offset + 2 <= normalized.count {
+            let tag = Int(normalized[offset]) | (Int(normalized[offset + 1]) << 8); offset += 2
+            if tag == 0 {
+                if objects.isEmpty { break }
+                objects.removeLast(); if objects.isEmpty { break }
+            } else if tag & 0x8000 != 0 {
+                guard offset + 4 <= normalized.count else { break }
+                offset += 4; objects.append(tag)
+            } else {
+                guard offset + 2 <= normalized.count else { break }
+                var length = Int(normalized[offset]) | (Int(normalized[offset + 1]) << 8); offset += 2
+                if length == 0xffff {
+                    guard offset + 4 <= normalized.count else { break }
+                    length = Int(normalized[offset]) | (Int(normalized[offset + 1]) << 8) | (Int(normalized[offset + 2]) << 16) | (Int(normalized[offset + 3]) << 24)
+                    offset += 4
+                }
+                guard length >= 0 && offset + length <= normalized.count else { break }
+                if objects.last != 0x8001 {
+                    func coord(_ at: Int) -> Double {
+                        let bits = UInt32(normalized[at]) | (UInt32(normalized[at + 1]) << 8) | (UInt32(normalized[at + 2]) << 16) | (UInt32(normalized[at + 3]) << 24)
+                        return Double(Int32(bitPattern: bits)) / 65536.0
+                    }
+                    if tag == 0x0200 && length == 8 {
+                        let x = coord(offset + 4)
+                        if x.isFinite { minX = min(minX, x); maxX = max(maxX, x) }
+                    } else if tag == 0x0204 && length == 16 {
+                        let left = coord(offset + 4), right = coord(offset + 12)
+                        if left.isFinite && right.isFinite { minX = min(minX, min(left, right)); maxX = max(maxX, max(left, right)) }
+                    }
+                }
+                offset += length
+            }
+        }
+        if minX.isFinite && maxX.isFinite && maxX > minX { return (maxX - minX) + 4.0 }
+        return nil
+    }
+    if let doc = try? xml(source), let elements = try? nodes(doc, "//*") {
+        var minX = Double.infinity, maxX = -Double.infinity
+        for node in elements where node.name != "page" {
+            let box = attribute(node, "BoundingBox").split(separator: " ").compactMap { Double($0) }
+            if box.count == 4 { minX = min(minX, min(box[0], box[2])); maxX = max(maxX, max(box[0], box[2])) }
+            let p = attribute(node, "p").split(separator: " ").compactMap { Double($0) }
+            if p.count == 2 { minX = min(minX, p[0]); maxX = max(maxX, p[0]) }
+        }
+        if minX.isFinite && maxX.isFinite && maxX > minX { return (maxX - minX) + 4.0 }
+    }
+    return nil
+}
+func inDrawNaturalWidth(_ source: Data) -> Double? {
+    guard isInDrawIntSource(source), var text = String(data: source, encoding: .utf8) else { return nil }
+    if text.hasPrefix("\u{feff}") { text.removeFirst() }
+    while text.last == "\0" { text.removeLast() }
+    if text.hasPrefix("INDRAW_INT_COMPRESSED\n") || text.hasPrefix("INDRAW_INT_COMPRESSED\r\n") {
+        guard let nl = text.firstIndex(of: "\n") else { return nil }
+        let b64 = String(text[text.index(after: nl)...]).filter { !$0.isWhitespace }
+        guard let gz = Data(base64Encoded: b64),
+              let raw = try? inflateGzipData(gz, limit: maxSourceBytes),
+              let decoded = String(data: raw, encoding: .utf8) else { return nil }
+        text = decoded
+    }
+    let lines = text.components(separatedBy: .newlines)
+    guard let countsIdx = lines.firstIndex(where: { $0.contains("V2000") && $0.count >= 6 }) else { return nil }
+    let countsLine = lines[countsIdx]
+    let nAtomsStr = countsLine.prefix(3).trimmingCharacters(in: .whitespaces)
+    guard let nAtoms = Int(nAtomsStr), nAtoms > 0 else { return nil }
+    var minX = Double.infinity, maxX = -Double.infinity, parsed = 0
+    for i in 1...nAtoms {
+        let idx = countsIdx + i
+        guard idx < lines.count else { break }
+        let parts = lines[idx].split(whereSeparator: \.isWhitespace)
+        if parts.count >= 2, let x = Double(parts[0]), x.isFinite {
+            minX = min(minX, x); maxX = max(maxX, x); parsed += 1
+        }
+    }
+    guard parsed > 0, minX.isFinite, maxX.isFinite else { return nil }
+    return (maxX - minX) + 1.4
+}
+func svgViewBoxWidth(_ svg: Data) -> Double? {
+    guard let doc = try? xml(svg), let root = doc.rootElement() else { return nil }
+    let vb = attribute(root, "viewBox").replacingOccurrences(of: ",", with: " ")
+        .split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
+    guard vb.count == 4, vb[2].isFinite, vb[2] > 0 else { return nil }
+    return vb[2]
+}
+private func svgRendererTag(_ svg: Data) -> String {
+    guard let text = String(data: svg.prefix(4096), encoding: .utf8) else { return "other" }
+    if text.contains("pdfclip") || text.contains("id=\"pdf") { return "pdf-vector" }
+    if text.contains("data:image/png;base64,") { return "png-fallback" }
+    return "indraw-svg"
+}
+func proportionalWidthScale(oldSource: Data, newSource: Data, oldVector: Data?, newVector: Data) -> Double {
+    var ratio: Double? = nil
+    // Tier 1: pixel-exact viewBox ratio when both SVGs came from the same renderer.
+    if let oldVector, svgRendererTag(oldVector) == svgRendererTag(newVector),
+       svgRendererTag(newVector) != "png-fallback",
+       let oldW = svgViewBoxWidth(oldVector), let newW = svgViewBoxWidth(newVector),
+       oldW > 0, newW > 0 {
+        ratio = newW / oldW
+    }
+    // Tier 2: renderer-independent source coordinate ratio (handles legacy PDF, Windows OLE, or cross-editor edits).
+    if ratio == nil {
+        let oldIsInt = isInDrawIntSource(oldSource), newIsInt = isInDrawIntSource(newSource)
+        if oldIsInt && newIsInt {
+            if let oldW = inDrawNaturalWidth(oldSource), let newW = inDrawNaturalWidth(newSource), oldW > 0, newW > 0 {
+                ratio = newW / oldW
+            }
+        } else if !oldIsInt && !newIsInt {
+            if let oldW = chemDrawNaturalWidth(oldSource), let newW = chemDrawNaturalWidth(newSource), oldW > 0, newW > 0 {
+                ratio = newW / oldW
+            }
+        }
+    }
+    guard let scale = ratio, scale.isFinite, scale >= 0.05, scale <= 20.0 else { return 1.0 }
+    return abs(scale - 1.0) < 0.002 ? 1.0 : scale
 }
 private func inflatePDFStream(_ data: Data, limit: Int) -> Data? {
     guard !data.isEmpty else { return nil }

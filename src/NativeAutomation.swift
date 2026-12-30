@@ -47,6 +47,7 @@ protocol ChemistryAutomation: AnyObject {
     func convertCDXMLToCDX(_ source:URL) -> Data?
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws
+    func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool,widthScale:Double) throws
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data,host:String) throws -> [String:Any]?
     func application() throws -> ChemDrawApplication
     func preferredApplication() throws -> ChemDrawApplication
@@ -61,6 +62,7 @@ protocol ChemistryAutomation: AnyObject {
     func savedSnapshot(_ source:URL, _ image:URL) throws
     func savedSnapshot(_ source:URL, _ image:URL, livePath:URL?) throws
     func renderVector(_ source:URL, _ vector:URL) throws
+    func renderVector(_ source:URL, _ vector:URL, livePath:URL?) throws
     func close(_ path:URL) throws
     func close(_ path:URL, gesture:String) throws
     func closeWithoutActivation(_ path:URL) throws
@@ -86,9 +88,11 @@ extension ChemistryAutomation {
     func captureEditablePDF(_ document:String,target:String,host:String) throws -> Data? { nil }
     func convertCDXMLToCDX(_ source:URL) -> Data? { nil }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector) }
-    func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host) }
+    func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host,restoreFocus:restoreFocus,widthScale:1.0) }
+    func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool,widthScale:Double) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host) }
     func verifiedOLETransfer(_ document:String,id:String,source:Data,expected:Data,host:String) throws -> [String:Any]? { try verifiedOLETransfer(document,id:id,source:source,expected:expected) }
     func savedSnapshot(_ source:URL, _ image:URL, livePath:URL?) throws { try savedSnapshot(source,image) }
+    func renderVector(_ source:URL, _ vector:URL, livePath:URL?) throws { try renderVector(source,vector) }
     func close(_ path:URL, gesture:String) throws { try close(path) }
     func preferredApplication() throws -> ChemDrawApplication { try application() }
     func preferredApplication(requiredKind: ChemEditorKind?) throws -> ChemDrawApplication { try preferredApplication() }
@@ -198,7 +202,7 @@ class NativeAutomation: ChemistryAutomation {
     func transferOLE(_ action:String, arguments:[String], object:Data, vector:Data) throws {
         try transferOLE(action,arguments:arguments,object:object,vector:vector,restoreFocus:true)
     }
-    func transferOLE(_ action:String, arguments:[String], object:Data, vector:Data, restoreFocus:Bool) throws {
+    func transferOLE(_ action:String, arguments:[String], object:Data, vector:Data, restoreFocus:Bool, widthScale:Double = 1.0) throws {
         transferReceipt = nil
         try withClipboard(restoreFocus:restoreFocus) {
             let captured = capturedOLEPreparation
@@ -212,13 +216,18 @@ class NativeAutomation: ChemistryAutomation {
                 try transferPowerPointGroup(arguments,object:object,vector:vector)
                 return
             }
-            let preparation:[String]
+            var preparation:[String]
             if action == "ole-update", matchingCapture { preparation = captured!.fields }
             else {
                 try focusOLEDocument(arguments[0])
                 preparation = try office(action+"-prepare","powerpoint",arguments).components(separatedBy:"\t")
             }
             try require(preparation.count == 6,L("ole.clipboard"))
+            if action == "ole-update", widthScale != 1.0,
+               let oldW = Double(preparation[4].replacingOccurrences(of:",",with:".")),
+               oldW.isFinite, oldW > 0 {
+                preparation[4] = String(oldW * widthScale)
+            }
             let pending = "CFM_OLE_PENDING:"+UUID().uuidString.lowercased()
             let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("CFM-OLE-"+UUID().uuidString).appendingPathExtension("pptx")
             var openedTransport = false
@@ -356,13 +365,16 @@ class NativeAutomation: ChemistryAutomation {
         }
     }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws {
-        try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host,restoreFocus:true)
+        try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host,restoreFocus:true,widthScale:1.0)
     }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws {
-        if host == "powerpoint" { try transferOLE(action,arguments:arguments,object:object,vector:vector,restoreFocus:restoreFocus); return }
+        try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host,restoreFocus:restoreFocus,widthScale:1.0)
+    }
+    func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool,widthScale:Double) throws {
+        if host == "powerpoint" { try transferOLE(action,arguments:arguments,object:object,vector:vector,restoreFocus:restoreFocus,widthScale:widthScale); return }
         if host == "excel" { try transferExcelOLE(action,arguments:arguments,object:object,vector:vector); return }
         try require(host == "word",L("ole.unsupported"))
-        if action == "ole-update" { try updateWordOLE(arguments,object:object,vector:vector); return }
+        if action == "ole-update" { try updateWordOLE(arguments,object:object,vector:vector,widthScale:widthScale); return }
         transferReceipt = nil
         try withClipboard {
             let pending = "CFM_OLE_PENDING:"+UUID().uuidString.lowercased()
@@ -387,7 +399,7 @@ class NativeAutomation: ChemistryAutomation {
             }
         }
     }
-    private func updateWordOLE(_ arguments:[String],object:Data,vector:Data) throws {
+    private func updateWordOLE(_ arguments:[String],object:Data,vector:Data,widthScale:Double = 1.0) throws {
         transferReceipt = nil
         try withClipboard {
             let pending = "CFM_OLE_PENDING:"+UUID().uuidString.lowercased()
@@ -400,15 +412,16 @@ class NativeAutomation: ChemistryAutomation {
             defer { try? FileManager.default.removeItem(at:transport) }
             let source = try CompoundFile(object).chemdrawSource()
             let target = try office("inspect","word",Array(arguments.prefix(2))).components(separatedBy:"\t")
-            guard target.count == 3, let width = Double(target[1].replacingOccurrences(of:",",with:".")),
-                  width.isFinite, width > 0 else { throw ChemOfficeError(L("native.134")) }
+            guard target.count == 3, let oldWidth = Double(target[1].replacingOccurrences(of:",",with:".")),
+                  oldWidth.isFinite, oldWidth > 0 else { throw ChemOfficeError(L("native.134")) }
+            let width = oldWidth * widthScale
             // Word may retain the imported VML dimensions across the staged OLE paste.
             try ChemDrawOLE.wordTransport(object:object,vector:vector,marker:pending,bookmark:bookmark,preview:transportPreview(vector),width:width).write(to:transport,options:.atomic)
             var preparation = [String](), staged = false
             do {
                 // Stage and size outside the user's document. The hidden Word
                 // document also retains a formatted copy of the original OLE.
-                preparation = try office("ole-update-stage","word",arguments+[transport.path,bookmark,pending,scratchID]).components(separatedBy:"\t")
+                preparation = try office("ole-update-stage","word",arguments+[transport.path,bookmark,pending,scratchID,String(width)]).components(separatedBy:"\t")
                 staged = true
                 try require(preparation.count == 5,L("ole.clipboard"))
                 documentHints["word:"+arguments[0]] = arguments[0]+"|"+preparation[2]+"|"+preparation[4]
@@ -749,13 +762,16 @@ class NativeAutomation: ChemistryAutomation {
         return source
     }
     func renderVector(_ source:URL, _ vector:URL) throws {
+        try renderVector(source,vector,livePath:nil)
+    }
+    func renderVector(_ source:URL, _ vector:URL, livePath:URL?) throws {
         let app = try preferredApplication()
         if app.kind == .indraw {
             if let chemDraw = ChemDrawApplication.installed(kind:.chemdraw).first {
                 try exportVector(source,vector,application:chemDraw)
                 return
             }
-            try exportInDrawVector(livePath:source,snapshot:source,vector:vector)
+            try exportInDrawVector(livePath:livePath ?? source,snapshot:source,vector:vector,allowHistorical:livePath != nil)
             return
         }
         try exportVector(source,vector,application:app)
@@ -795,21 +811,22 @@ class NativeAutomation: ChemistryAutomation {
         }
         return nil
     }
-    private func exportInDrawVector(livePath:URL, snapshot:URL, vector:URL) throws {
+    private func exportInDrawVector(livePath:URL, snapshot:URL, vector:URL, allowHistorical:Bool = false) throws {
         var info = stat()
         let mtimeMs: Double
-        if stat(livePath.path, &info) == 0 {
+        if !allowHistorical && stat(livePath.path, &info) == 0 {
             mtimeMs = Double(info.st_mtimespec.tv_sec) * 1000.0 + Double(info.st_mtimespec.tv_nsec) / 1_000_000.0 - 5000.0
         } else {
             mtimeMs = 0
         }
-        for attempt in 0..<40 {
+        let maxAttempts = allowHistorical ? 2 : 40
+        for attempt in 0..<maxAttempts {
             if let rawSVG = readInDrawOpenHistorySVG(for: livePath, minimumTimeMs: mtimeMs) {
                 let cleaned = try sanitizeInDrawSVG(rawSVG)
                 try cleaned.write(to:vector,options:.atomic)
                 return
             }
-            if attempt < 39 { Thread.sleep(forTimeInterval:0.05) }
+            if attempt < maxAttempts - 1 { Thread.sleep(forTimeInterval:0.05) }
         }
         // Fallback: if ChemDraw headless SDK is also installed, render the saved CDX without opening a window.
         if let chemDraw = ChemDrawApplication.installed(kind:.chemdraw).first,

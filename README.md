@@ -58,7 +58,7 @@ English | [简体中文](README_CN.md)
 | :--- | :---: | :---: | :---: | :---: |
 | **1. Win ChemDraw (no add-in)**<br>*(32/64-bit standard `.cdx` OLE)* | ❌ Not editable | **🟢 Double-click editable** | / | **🟢 Double-click editable**<br>*(Standard `.cdx` OLE, natural scale preserved)* |
 | **2. Win InDraw (ChemDraw-compatible mode, no add-in)**<br>*(Standard `.cdx` OLE)* | ❌ Not editable | **🟢 Double-click editable** | / | **🟢 Double-click editable**<br>*(Standard `.cdx` OLE)* |
-| **3. Mac ChemDraw (no add-in)**<br>*(Legacy Mac PDF with embedded CDX / CDXML)* | 🟡 Copy-to-editor editable | **🟢 Double-click editable** | ❌ Not editable | **🟢 Double-click editable** *(binary CDX)*<br>❌ Not editable *(CDXML without local ChemDraw)* |
+| **3. Mac ChemDraw (no add-in)**<br>*(Legacy Mac PDF with embedded `CDXML`)* | 🟡 Copy-to-editor editable | **🟢 Double-click editable** | ❌ Not editable | ❌ Not editable<br>*(Saved as carrier SVG without local ChemDraw; use Source 6 workflow for 🟢)* |
 | **4. Mac InDraw (no add-in)**<br>*(Legacy Mac PDF with embedded `.int`)* | 🟡 Copy-to-editor editable | **🟢 Double-click editable** | ❌ Not editable | ❌ Not editable<br>*(Upgraded to `.int` OLE; use Source 6 workflow for 🟢)* |
 | **5. Mac InDraw (with add-in, quick paste)**<br>*(Direct `⌘C → Office ⌘V`, `.int` OLE)* | ❌ Not editable | **🟢 Double-click editable** | / | ❌ Not editable<br>*(Saved as `.int` OLE; use Source 6 workflow for 🟢)* |
 | **6. Mac InDraw (with add-in, cross-platform)**<br>*(Save `.cdx` → Finder `⌘C → Office ⌘V`, `.cdx` OLE)* | ❌ Not editable | **🟢 Double-click editable** | / | **🟢 Double-click editable**<br>*(Standard `.cdx` OLE, natural scale preserved)* |

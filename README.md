@@ -252,7 +252,12 @@ The table below is for users running **Mac + MS Office + InDraw**, comparing loc
 
 ---
 
-## Uninstalling & Troubleshooting
+## Known Behavior, Uninstalling & Troubleshooting
+
+### Known UI Behavior (Expected)
+
+- **Brief PowerPoint window flash when pasting or saving an edited structure**: Microsoft PowerPoint for Mac exposes no API to insert or replace embedded OLE binary payloads in place, so the add-in must package the updated OLE into a temporary transport file (`ChemOLE-Transport.pptx`), open it briefly in PowerPoint, and copy the shape back into your target slide—this brief flash is a platform limitation and cannot be eliminated.
+- **Brief ChemDraw window flash on unsupported ChemDraw versions**: Writing back to Office requires re-rendering a fresh vector preview; headless background rendering is only supported on ChemDraw builds with the `/renderpdf:` interface or the validated `QuickLook` SDK (**ChemDraw 25.x / 26.x**), so other versions must fall back to briefly opening a ChemDraw window to export a PDF preview.
 
 ### Re-authorizing Accessibility After an Update
 Because local releases use ad-hoc signing, replacing the app with a newer build may require re-granting Accessibility permission. Whenever you need to toggle off or remove and re-add the Accessibility entry, always follow this order:

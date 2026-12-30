@@ -429,7 +429,7 @@ class NativeAutomation: ChemistryAutomation {
                 preparation = try office("ole-update-stage","word",arguments+[transport.path,bookmark,pending,scratchID,String(width)]).components(separatedBy:"\t")
                 staged = true
                 try require(preparation.count == 5,L("ole.clipboard"))
-                documentHints["word:"+arguments[0]] = arguments[0]+"|"+preparation[2]+"|"+preparation[4]
+                if arguments[0].hasPrefix("cfm-document:") { documentHints["word:"+arguments[0]] = arguments[0]+"|"+preparation[2]+"|"+preparation[4] }
                 scratch += "|"+preparation[3]+"|"+preparation[4]
                 try require(try CompoundFile(clipboardOLE()).chemdrawSource() == source,L("ole.clipboard"))
                 let fields = try office("ole-update-replace","word",arguments+[scratch]+Array(preparation.prefix(2))+[pending]).components(separatedBy:"\t")
@@ -439,7 +439,7 @@ class NativeAutomation: ChemistryAutomation {
                 try require(try CompoundFile(clipboardOLE()).chemdrawSource() == source,L("ole.clipboard"))
                 NSPasteboard.general.clearContents()
                 let hint = try office("ole-update-release","word",[scratch,arguments[0]]).components(separatedBy:"\t")
-                if hint.count == 2 { documentHints["word:"+arguments[0]] = arguments[0]+"|"+hint[0]+"|"+hint[1] }
+                if hint.count == 2, arguments[0].hasPrefix("cfm-document:") { documentHints["word:"+arguments[0]] = arguments[0]+"|"+hint[0]+"|"+hint[1] }
                 staged = false
                 transferReceipt = ("word",arguments[0],arguments[1],source,fields)
             } catch {
@@ -581,7 +581,7 @@ class NativeAutomation: ChemistryAutomation {
         let result = String(decoding:data,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
         if action == "document-status", ["powerpoint","word"].contains(host), let document = arguments.first {
             let fields = result.split(separator:"\t",maxSplits:2,omittingEmptySubsequences:false).map(String.init)
-            documentHints[host+":"+document] = fields.count == 3 && fields[0] == "open" ? document+"|"+fields[1]+"|"+fields[2] : nil
+            documentHints[host+":"+document] = document.hasPrefix("cfm-document:") && fields.count == 3 && fields[0] == "open" ? document+"|"+fields[1]+"|"+fields[2] : nil
             return fields[0]
         }
         return result

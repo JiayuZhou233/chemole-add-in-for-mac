@@ -71,6 +71,11 @@ import Foundation
             let status = HelperStatus.read(work:work,expectedPID:42)
             return status?.phase == .failed && status?.message == "Accessibility required"
         }
+        try HelperStatus(pid:42,monitorPID:nil,phase:.accessibilityRevoked,message:"Accessibility revoked").write(work:work)
+        check("Accessibility revocation status is distinguished from unexpected helper crashes") {
+            let status = HelperStatus.read(work:work,expectedPID:42)
+            return status?.phase == .accessibilityRevoked && status?.message == "Accessibility revoked"
+        }
         print("Passed \(count) installation startup and readiness checks")
     }
 }

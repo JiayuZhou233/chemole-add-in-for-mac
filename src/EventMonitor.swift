@@ -295,6 +295,33 @@ if CommandLine.arguments.count == 5 && CommandLine.arguments[1] == "--diagnose-p
 guard CommandLine.arguments.count == 2 else { exit(64) }
 let statePath = CommandLine.arguments[1]
 var tap: CFMachPort?
+var tapSource: CFRunLoopSource?
+let monitorLoop = NativeMonitorLoop()
+var tapTornDown = false
+var accessibilityRevoked = false
+
+@Sendable func teardownTap() {
+    guard !tapTornDown else { return }
+    tapTornDown = true
+    interceptedClick.reset()
+    if let activeTap = tap { CGEvent.tapEnable(tap: activeTap, enable: false) }
+    if let activeSource = tapSource {
+        CFRunLoopRemoveSource(CFRunLoopGetCurrent(), activeSource, .commonModes)
+        tapSource = nil
+    }
+    if let activeTap = tap {
+        CFMachPortInvalidate(activeTap)
+        tap = nil
+    }
+}
+
+@Sendable func revokeAccessibilityAndExit() {
+    guard !accessibilityRevoked else { return }
+    accessibilityRevoked = true
+    teardownTap()
+    emit(["event": "accessibilityRevoked", "message": L("native.005")])
+    monitorLoop.stop()
+}
 var interceptedClick = InterceptedMouseClick<() -> Void>()
 var inDrawTouchedSessionID: String?
 
@@ -623,9 +650,14 @@ func capturePaste(_ item:(String,Data,Int),host:String,menuPID:pid_t? = nil,menu
 }
 
 let callback: CGEventTapCallBack = { _, type, event, _ in
+    if tapTornDown || accessibilityRevoked { return Unmanaged.passUnretained(event) }
     if event.getIntegerValueField(.eventSourceUserData) == nativeOLEReplaySignature { return Unmanaged.passUnretained(event) }
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         interceptedClick.reset()
+        guard AXIsProcessTrusted() else {
+            revokeAccessibilityAndExit()
+            return Unmanaged.passUnretained(event)
+        }
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         emit(["event": "tapResumed"])
         return Unmanaged.passUnretained(event)
@@ -773,12 +805,26 @@ guard let tap else {
     exit(3)
 }
 let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+tapSource = source
 CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
 CGEvent.tapEnable(tap: tap, enable: true)
 emit(["event": "ready"])
 let parentPID = getppid()
 _ = NSApplication.shared
 NSApp.setActivationPolicy(.accessory)
+let accessibilityObserver = DistributedNotificationCenter.default().addObserver(
+    forName: NSNotification.Name("com.apple.accessibility.api"),
+    object: nil,
+    queue: .main
+) { _ in
+    if !AXIsProcessTrusted() {
+        revokeAccessibilityAndExit()
+    } else {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            if !AXIsProcessTrusted() { revokeAccessibilityAndExit() }
+        }
+    }
+}
 let focusObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didDeactivateApplicationNotification,object:nil,queue:.main) { _ in invalidatePasteMenu() }
 let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { note in
     guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
@@ -786,4 +832,18 @@ let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSW
           OfficeHost(bundle:bundle) != nil || bundle == state()["chemBundle"] as? String else { return }
     emit(["event":"applicationExited","bundle":bundle])
 }
-NativeMonitorLoop().run(parentIsAlive:{ getppid() == parentPID && kill(parentPID,0) == 0 },cleanup:{})
+monitorLoop.run(
+    parentIsAlive: {
+        guard AXIsProcessTrusted() else {
+            revokeAccessibilityAndExit()
+            return false
+        }
+        return getppid() == parentPID && kill(parentPID, 0) == 0
+    },
+    cleanup: { teardownTap() },
+    interval: 0.25
+)
+DistributedNotificationCenter.default().removeObserver(accessibilityObserver)
+NSWorkspace.shared.notificationCenter.removeObserver(focusObserver)
+NSWorkspace.shared.notificationCenter.removeObserver(exitObserver)
+if accessibilityRevoked { exit(0) }

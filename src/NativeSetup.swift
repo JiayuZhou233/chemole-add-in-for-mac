@@ -29,7 +29,7 @@ struct SetupStartupPolicy {
 }
 
 struct HelperStatus: Codable {
-    enum Phase: String, Codable { case starting, ready, failed, stopped }
+    enum Phase: String, Codable { case starting, ready, failed, stopped, accessibilityRevoked }
     let pid: Int32
     let monitorPID: Int32?
     let phase: Phase

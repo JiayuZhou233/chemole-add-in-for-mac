@@ -14,6 +14,7 @@ class NativeMonitorRuntime {
     var documentTimer: DispatchSourceTimer?
     var documentCheckFailure: String?
     var failureMessage: String?
+    var accessibilityRevoked = false
     lazy var activity = NativeActivity(work:bridge.work)
     private func scheduleDocumentCheck() {
         guard let interval = bridge.lifecycleInterval else {
@@ -148,6 +149,13 @@ class NativeMonitorRuntime {
                 try readMonitorEvents(pipe.fileHandleForReading) { event in
                     worker.async { [self] in
                         if event["event"] as? String == "ready" { writeStatus(.ready) }
+                        if event["event"] as? String == "accessibilityRevoked" {
+                            accessibilityRevoked = true
+                            failureMessage = event["message"] as? String ?? L("native.005")
+                            writeStatus(.accessibilityRevoked,failureMessage)
+                            bridge.record("accessibility_revoked")
+                            return
+                        }
                         if event["event"] as? String == "fatal" {
                             failureMessage = event["message"] as? String ?? L("native.255")
                             writeStatus(.failed,failureMessage)
@@ -162,11 +170,11 @@ class NativeMonitorRuntime {
             process.waitUntilExit()
             let status = process.terminationStatus
             worker.async { [self] in
-                if failureMessage == nil {
+                if !accessibilityRevoked && failureMessage == nil {
                     failureMessage = L("native.256",status)
                     bridge.record("monitor_exited",["status":status,"reason":process.terminationReason == .uncaughtSignal ? "signal" : "exit"])
                 }
-                stop(status:status == 0 ? 1 : status)
+                stop(status:accessibilityRevoked ? 0 : (status == 0 ? 1 : status))
             }
         }
         dispatchMain()
@@ -176,7 +184,8 @@ class NativeMonitorRuntime {
         documentTimer?.cancel(); documentTimer = nil
         savedChanges?.stop(); server?.stop(); if process.isRunning { process.terminate(); process.waitUntilExit() }
         bridge.session?.busy = false; try? bridge.writeState(); bridge.record("stopped")
-        writeStatus(status == 0 && failureMessage == nil ? .stopped : .failed,failureMessage)
+        let phase: HelperStatus.Phase = accessibilityRevoked ? .accessibilityRevoked : (status == 0 && failureMessage == nil ? .stopped : .failed)
+        writeStatus(phase,failureMessage)
         if lockFD >= 0 { Darwin.close(lockFD) }
         exit(status)
     }

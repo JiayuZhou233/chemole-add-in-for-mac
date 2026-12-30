@@ -20,6 +20,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
     var helper: Process?
     var output: FileHandle?
     var quitting = false
+    var stoppingHelperForRevocation = false
     var preview = false
     var selfTest = false
     var setupRequested = false
@@ -41,6 +42,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
     var details = [String:NSTextField]()
     var finishButton: NSButton!
     var timer: Timer?
+    var accessibilityObserver: NSObjectProtocol?
     var setupAttentionShown = false
     var checking = false
     var officeAccessDenied = Set<String>()
@@ -96,7 +98,45 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
             showSetup()
             if !AXIsProcessTrusted() { requestAccessibility() }
         }
+        accessibilityObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.accessibility.api"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleAccessibilityChange()
+        }
         timer = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in self?.refreshSetup() }
+        refreshSetup(force:true)
+    }
+    private func handleAccessibilityChange() {
+        let sync: () -> Void = { [weak self] in
+            guard let self, !self.preview, !self.selfTest, !self.quitting else { return }
+            let trusted = AXIsProcessTrusted()
+            if !trusted {
+                self.handleAccessibilityRevoked(message: nil)
+            } else if !self.requirements.accessibility {
+                self.refreshSetup(force:true)
+            }
+        }
+        sync()
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.15,execute:sync)
+    }
+    private func handleAccessibilityRevoked(message:String?) {
+        let wasTrusted = requirements.accessibility
+        requirements.accessibility = false
+        setDetail("accessibility",L("native.101",appName),complete:false)
+        helperMessage = message ?? L("native.005")
+        // Do not steal focus from System Settings when the user revokes Accessibility live.
+        if wasTrusted { setupAttentionShown = true }
+        if let helper, helper.isRunning {
+            if !stoppingHelperForRevocation {
+                stoppingHelperForRevocation = true
+                helper.terminate()
+            }
+            renderSetup(ready:false)
+            return
+        }
+        renderSetup(ready:false)
         refreshSetup(force:true)
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
@@ -385,6 +425,10 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
     }
     func refreshSetup(force:Bool = false) {
         guard !preview && !quitting else { return }
+        if !AXIsProcessTrusted(), let helper, helper.isRunning {
+            if !stoppingHelperForRevocation { handleAccessibilityRevoked(message:nil) }
+            return
+        }
         if let helper {
             latestActivity = HelperActivity.read(work:work,pid:helper.processIdentifier)
             if !presentingOperationFailure, let notice = failurePresentation.notice(latestActivity) {
@@ -527,10 +571,16 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
             DispatchQueue.main.async {
                 guard let self, self.helper === child else { return }
                 let health = HelperStatus.read(work:self.work,expectedPID:child.processIdentifier)
+                let wasStoppingForRevocation = self.stoppingHelperForRevocation
+                self.stoppingHelperForRevocation = false
                 self.helper = nil; try? self.output?.close(); self.output = nil
                 if self.quitting {
                     self.shutdownTimeout?.cancel(); self.shutdownTimeout = nil
                     NSApp.terminate(nil); return
+                }
+                if wasStoppingForRevocation || health?.phase == .accessibilityRevoked || !AXIsProcessTrusted() {
+                    self.handleAccessibilityRevoked(message:health?.message)
+                    return
                 }
                 if self.startup.wantsRunning {
                     self.startup.failed(self.requirements)
@@ -596,6 +646,10 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         }
         shutdownTimeout?.cancel(); shutdownTimeout = nil
         timer?.invalidate()
+        if let accessibilityObserver {
+            DistributedNotificationCenter.default().removeObserver(accessibilityObserver)
+            self.accessibilityObserver = nil
+        }
         return .terminateNow
     }
 }

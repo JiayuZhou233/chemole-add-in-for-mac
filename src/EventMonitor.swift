@@ -654,7 +654,7 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     if event.getIntegerValueField(.eventSourceUserData) == nativeOLEReplaySignature { return Unmanaged.passUnretained(event) }
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         interceptedClick.reset()
-        guard AXIsProcessTrusted() else {
+        guard CGPreflightPostEventAccess() else {
             revokeAccessibilityAndExit()
             return Unmanaged.passUnretained(event)
         }
@@ -793,7 +793,7 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     return Unmanaged.passUnretained(event)
 }
 
-guard AXIsProcessTrusted() else {
+guard CGPreflightPostEventAccess() && AXIsProcessTrusted() else {
     emit(["event": "fatal", "message": L("native.005")])
     exit(2)
 }
@@ -817,11 +817,12 @@ let accessibilityObserver = DistributedNotificationCenter.default().addObserver(
     object: nil,
     queue: .main
 ) { _ in
-    if !AXIsProcessTrusted() {
-        revokeAccessibilityAndExit()
-    } else {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            if !AXIsProcessTrusted() { revokeAccessibilityAndExit() }
+    // com.apple.accessibility.api fires ~15ms before TCCAccessSetInternal commits.
+    // Query CGPreflightPostEventAccess() (uncached live tccd check) after settle delays
+    // so we never poison HIServices' in-process AXIsProcessTrusted() cache.
+    for delay in [0.05, 0.2, 0.5] {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            if !CGPreflightPostEventAccess() { revokeAccessibilityAndExit() }
         }
     }
 }
@@ -834,7 +835,7 @@ let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSW
 }
 monitorLoop.run(
     parentIsAlive: {
-        guard AXIsProcessTrusted() else {
+        guard CGPreflightPostEventAccess() else {
             revokeAccessibilityAndExit()
             return false
         }

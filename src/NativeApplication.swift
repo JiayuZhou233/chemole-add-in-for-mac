@@ -96,7 +96,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         let newHost = OfficeHost.allCases.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0.bundle) != nil && !configured.contains($0.rawValue) }
         if ApplicationLaunchPolicy.showsSetup(requested:setupRequested || newHost,completedVersion:completed,currentVersion:version) {
             showSetup()
-            if !AXIsProcessTrusted() { requestAccessibility() }
+            if !accessibilityGranted() { requestAccessibility() }
         }
         accessibilityObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("com.apple.accessibility.api"),
@@ -108,20 +108,22 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         timer = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in self?.refreshSetup() }
         refreshSetup(force:true)
     }
+    private func accessibilityGranted() -> Bool {
+        // CGPreflightPostEventAccess queries tccd live without HIServices' in-process
+        // AXIsProcessTrusted() cache, which otherwise gets poisoned when checked during
+        // the ~15ms race between com.apple.accessibility.api and TCCAccessSetInternal.
+        CGPreflightPostEventAccess()
+    }
     private func handleAccessibilityChange() {
-        for delay in [0.0, 0.15, 0.5] {
-            if delay == 0 {
-                syncAccessibilityState(triggerRefreshIfNeeded: true)
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                    self?.syncAccessibilityState(triggerRefreshIfNeeded: true)
-                }
+        for delay in [0.05, 0.2, 0.5] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                self?.syncAccessibilityState(triggerRefreshIfNeeded: true)
             }
         }
     }
     private func syncAccessibilityState(triggerRefreshIfNeeded: Bool) {
         guard !preview && !selfTest && !quitting else { return }
-        let trusted = AXIsProcessTrusted()
+        let trusted = accessibilityGranted()
         if !trusted {
             if requirements.accessibility || helper?.isRunning == true {
                 handleAccessibilityRevoked(message: nil)
@@ -133,6 +135,9 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         setDetail("accessibility", L("native.014"), complete: true)
         if startup.shouldStart(requirements, processExists: helper != nil) {
             launchHelper()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.refreshSetup(force: false)
+            }
         }
         if changed {
             if requirements.satisfied { setupAttentionShown = false }
@@ -495,7 +500,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
                 let word = !hosts.contains("word") || (failure == nil && installer.hostIssues["word"] == nil)
                 let powerpoint = !hosts.contains("powerpoint") || (failure == nil && installer.hostIssues["powerpoint"] == nil)
                 let excel = !hosts.contains("excel") || (failure == nil && installer.hostIssues["excel"] == nil)
-                requirements = SetupRequirements(word:word,powerpoint:powerpoint,excel:excel,accessibility:AXIsProcessTrusted(),applications:hasChemDraw && !hosts.isEmpty)
+                requirements = SetupRequirements(word:word,powerpoint:powerpoint,excel:excel,accessibility:accessibilityGranted(),applications:hasChemDraw && !hosts.isEmpty)
                 for (host,name,ok) in [("word","Word",word),("powerpoint","PowerPoint",powerpoint),("excel","Excel",excel)] {
                     let text: String
                     if !hosts.contains(host) { text = L("native.094",name) }
@@ -598,8 +603,8 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
                     self.shutdownTimeout?.cancel(); self.shutdownTimeout = nil
                     NSApp.terminate(nil); return
                 }
-                if wasStoppingForRevocation || health?.phase == .accessibilityRevoked || !AXIsProcessTrusted() {
-                    if AXIsProcessTrusted() {
+                if wasStoppingForRevocation || health?.phase == .accessibilityRevoked || !self.accessibilityGranted() {
+                    if self.accessibilityGranted() {
                         self.syncAccessibilityState(triggerRefreshIfNeeded: true)
                     } else {
                         self.handleAccessibilityRevoked(message:health?.message)

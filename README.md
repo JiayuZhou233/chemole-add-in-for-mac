@@ -2,118 +2,101 @@ English | [简体中文](README_CN.md)
 
 <div align="center">
 
-![ChemDraw Add-in for Mac — Draw, paste, and edit again.](assets/banner.svg)
+# ChemOLE Add-in for Mac
 
-# ChemDraw Add-in for Mac
+**Dual-engine (ChemDraw + InDraw) native OLE bridge for Microsoft Word, PowerPoint, and Excel on macOS.**
 
-[Download latest release](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/latest) · [Installation guide](docs/installation.md) · [Changelog](CHANGELOG.md) · [Quick start and FAQ](docs/editable-chemdraw-office-mac.md)
+[Download latest release](https://github.com/JiayuZhou233/chemdraw-indraw-add-in-for-mac/releases/latest) · [Report an issue](https://github.com/JiayuZhou233/chemdraw-indraw-add-in-for-mac/issues/new) · [Upstream project](https://github.com/BoeingART/chemdraw-add-in-for-mac)
 
 </div>
 
-**Editable ChemDraw structures in Microsoft Word, PowerPoint and Excel for Mac.**
+> **Fork notice:** **ChemOLE Add-in for Mac** (`com.chemole_addin.mac`) is an enhanced fork of [BoeingART/chemdraw-add-in-for-mac](https://github.com/BoeingART/chemdraw-add-in-for-mac) (v2.1.1, released under the Apache License 2.0). It extends the original ChemDraw-only workflow to support **both ChemDraw and InDraw**, cross-platform Windows ↔ macOS OLE round-tripping for both engines, legacy Mac PDF structure upgrading, Finder `.cdx` file pasting, and Windows-style proportional scaling.
 
-Copy a chemical structure in ChemDraw, paste an editable drawing into Office, and double-click it to keep editing. Open existing Windows ChemDraw OLE objects in Mac ChemDraw and save changes back to the original Office document while keeping the editor open. Each drawing retains its editable source and preview.
+---
 
-## Version 2.1.1
+## Key Enhancements over Upstream v2.1.1
 
-- **Word** now opens structures embedded by 64-bit ChemDraw for Windows. Double-click a structure to edit it, then save in ChemDraw to update the original Word document.
-- **PowerPoint** now pastes structures when the add-in and PowerPoint use different paths for the same temporary file. This fixes error -2700 in that case.
+### 1. Dual-Engine Support (ChemDraw + InDraw) & Menu Bar Quick Switch
+- **Menu bar icon & one-click switching**: Switch editor preferences directly from the macOS menu bar without opening a window:
+  - **ChemDraw (`CDX → ChemDraw, INT → InDraw`)**: Routes standard ChemDraw `.cdx` OLE objects to ChemDraw and InDraw `.int` OLE objects to InDraw.
+  - **InDraw (`Always use InDraw`)**: Opens all structures (`.cdx` and `.int`) in InDraw.
+- **Native macOS InDraw integration**:
+  - Supports **⌘C** in Mac InDraw → **⌘V** in Word / PowerPoint / Excel.
+  - Intercepts **red close button**, **⌘W**, and **⌘Q** in InDraw to auto-save and synchronize back to Office without triggering InDraw's save dialog.
+  - Reads tight-bounds vector SVG previews directly from InDraw (`openHistory.json`) and normalizes InDraw-exported `.cdx` headers (`04030201` endianness + 22-byte header alignment) for full ChemDraw compatibility.
 
-## Version 2.1.0
+### 2. True Cross-Platform Windows ↔ macOS OLE Compatibility
+- **Native InDraw OLE (`MDLDraw.Document.1`)**: Packages `.int` structures into Windows-native `MDLDraw.Document.1` OLE objects (CLSID `{6CBB9005-9230-4902-95BA-7DB073737339}`, chunked `Contents` stream with embedded 300-DPI bitmap EMF preview and aligned HIMETRIC extent), so structures created on Mac display crisply and open natively in Windows PowerPoint/Word + InDraw with zero resize jump.
+- **Native ChemDraw OLE (`ChemDraw.Document.6.0`) extent alignment**: Aligns `<p:oleObj imgW/imgH>` and `\x02OlePres000` HIMETRIC dimensions to the drawing's actual chemical bounding box, eliminating the Windows PowerPoint post-edit shrink bug.
+- **ChemDraw 25 SDK windowless renderer**: Enables headless preview rendering and headless `CDXML → CDX` conversion with ChemDraw 25.x installed on macOS.
 
-- **Performance** improvements reduce background file reads, Office polling and repeated slide scans when opening or saving ChemDraw structures in PowerPoint.
-- **Object IDs** now distinguish copied ChemDraw structures in PowerPoint. Double-click the original or a copy to edit it. Saving updates only the selected object.
+### 3. Legacy Mac PDF Fallback & In-Place OLE Upgrade
+- Double-click ordinary static PDF pictures previously pasted natively from **Mac ChemDraw** (`FlateDecode` `<CDXML>` or binary `VjCD0100` CDX metadata) or **Mac InDraw** (`<indraw-pdf-data>` / `<indraw:structureData>`) in Word or PowerPoint.
+- Editing and saving automatically **upgrades** the legacy picture in-place to a native cross-platform OLE object while preserving position, rotation, and scale.
+- Ordinary non-chemical images (screenshots, PNG/JPEG photos) are passed straight back to Office with zero error alerts and zero clipboard side effects.
 
-## Version 2.0.4
+### 4. Copy & Paste `.cdx` / `.cdxml` Files Directly from Finder
+- Select any `.cdx` or `.cdxml` file in **Finder** (for example, a `.cdx` file saved from Mac InDraw) and press **⌘C**, then press **⌘V** in Word, PowerPoint, or Excel.
+- The add-in embeds it directly as a standard cross-platform **`ChemDraw.Document.6.0` OLE** (editable on Windows PCs that only have ChemDraw installed).
+- File copy-paste inside Finder or non-Office apps is completely unaffected.
 
-After you drag a corner to resize an embedded ChemDraw structure in Word, editing and saving it in ChemDraw now preserves the width you chose in Word. [#6](https://github.com/BoeingART/chemdraw-add-in-for-mac/issues/6)
+### 5. Quality-of-Life & Visual Polish
+- **Windows-native proportional scaling on edit**: Preserves bond length and font size when adding or removing atoms/rings/arrows instead of squashing structures into the old bounding-box width.
+- **Zero Undo pollution on read-only open**: Defers Office document ID (`CFM_DOCUMENT_ID`) and shape-claim writes until an edit is actually saved, and ignores unmodified InDraw closes so peeking at a structure leaves **0 Undo entries** and never marks an Office file dirty.
+- **Clean Recent Files lists**:
+  - Automatically prunes temporary add-in entries from InDraw's `openHistory.json` on close (**0 temporary entries**).
+  - Reuses fixed transport/edit filenames (`ChemOLE-Transport.pptx` for PowerPoint, `ChemOLE-Edit.cdx` for ChemDraw) with `addsToRecentItems = false` so PowerPoint and ChemDraw Recent lists stay uncluttered (**at most 1 entry**).
+- **Apple macOS HIG icon & unified bilingual UI**: Re-proportioned app icon (`824/1024` HIG grid) and `14.5 pt` menu bar icon; unified Simplified Chinese / English UI following macOS system language; removed upstream auto-updater to prevent overwriting fork builds.
 
-## Version 2.0.3
+---
 
-Reduces background Spotlight activity by removing recurring Spotlight queries from ChemDraw installation checks.
+## Requirements
 
-## Version 2.0.2
+- **macOS 12 or later** (Apple Silicon & Intel universal binary)
+- **Microsoft Office for Mac** (Word, PowerPoint, and/or Excel)
+- **ChemDraw for Mac** and/or **InDraw for Mac** (at least one installed)
 
-Paste and open structures in PowerPoint presentations that contain completely empty slides. This fixes error -1708 reported in [issue #4](https://github.com/BoeingART/chemdraw-add-in-for-mac/issues/4).
+---
 
-## Version 2.0.1
+## Installation
 
-**2.0.1 is the first stable release in the 2.0 series**, published on 11 November 2026. Its code and documentation are synchronized to [`main`](https://github.com/BoeingART/chemdraw-add-in-for-mac/tree/main); the [`2.0.1` tag](https://github.com/BoeingART/chemdraw-add-in-for-mac/tree/2.0.1) records the released code.
+1. Download `ChemOLE-Add-in-for-Mac-*-universal.dmg` from the [Releases](https://github.com/JiayuZhou233/chemdraw-indraw-add-in-for-mac/releases/latest) page.
+2. Open the DMG and drag **ChemOLE Add-in for Mac.app** into **Applications**.
+   - If you previously installed upstream `ChemDraw Add-in for Mac.app`, quit and remove it first so both apps do not compete for the same event tap and local port (`17524`).
+   - Because fork releases are locally ad-hoc signed (without a paid Apple Developer ID), on first launch macOS Gatekeeper may ask for confirmation: right-click the app → **Open** (or allow it under **System Settings → Privacy & Security**).
+3. Complete the **Setup & Permissions** prompts:
+   - Grant **Accessibility** access to `ChemOLE Add-in for Mac`.
+   - Allow **Files & Folders** and **Automation** permissions when prompted for Word, PowerPoint, Excel, ChemDraw, and InDraw.
+4. Use the **menu bar icon** anytime to check status, switch editors, open setup/repair, toggle Launch at Login, or quit. Reopen from **Applications** or Spotlight to show the main window.
 
-- **Native ChemDraw OLE:** paste CDX structures into Word, PowerPoint and Excel as native OLE objects, and edit existing embedded ChemDraw structures. CDXML and older drawings use the vector-carrier compatibility path.
-- **Save and continue editing:** Command-S and menu Save synchronize the saved structure and preview to the original Office document. New, unsaved documents are supported; synchronization preserves subsequent input and tracks the original target when switching documents or using Save As.
-- **PowerPoint:** edit structures inside groups while retaining companion pictures, cropping, captions and stacking order. Identical copies pasted into a presentation can now be opened and edited independently; saving updates the selected copy.
-- **Word:** update the drawing in its original range, with hidden save staging to prevent temporary window flashes, duplicate drawings and layout shifts. Save and recovery checks include Track Changes.
-- **In-app updates:** fix the processor architecture check that interrupted installation, allowing the application to be replaced and reopened automatically.
+---
 
-Word and PowerPoint have application-level paste, open and save validation records. Excel's native OLE implementation has file-format and transaction checks; application testing with Excel installed remains pending. See the [Word and Excel results](docs/word-excel-native-ole-results.md), [Word save results](docs/word-ole-in-place-results.md) and [PowerPoint OLE results](docs/ole-save-performance-results.md).
+## Basic Usage
 
-## Demo
+| Workflow | Steps |
+|---|---|
+| **Copy from ChemDraw / InDraw** | Copy structure (**⌘C**) → paste (**⌘V** or menu Paste) in Word / PowerPoint / Excel → embeds as native cross-platform OLE |
+| **Insert a `.cdx` / `.cdxml` file** | Copy a single `.cdx` or `.cdxml` file in **Finder** (**⌘C**) → paste (**⌘V**) in Office → embeds as standard ChemDraw OLE |
+| **Edit any structure** | **Double-click** a managed OLE, Windows ChemDraw/InDraw OLE, or legacy Mac ChemDraw/InDraw PDF picture → edit → **⌘S** or close window to sync back |
+| **Peek without modifying** | Double-click to inspect → close window without editing → returns to Office with **zero Undo entries** |
 
-![ChemDraw Add-in for Mac demo](assets/demo.gif)
+---
 
-## Install and configure
+## Building from Source
 
-Requires **macOS 12 or later**, **ChemDraw** and **Office for Mac**, installed and activated separately. Word, PowerPoint and Excel are supported.
-
-1. Download the universal DMG from the [latest release](https://github.com/BoeingART/chemdraw-add-in-for-mac/releases/latest), open it, and drag the app into **Applications**. It supports Apple Silicon and Intel Macs. When replacing an older version, finish the current structure edit and quit the add-in first.
-2. Open the installed app. First-run **Add-in Setup** checks file access for Word, PowerPoint and Excel, Accessibility, and paste-helper readiness. Only installed Office hosts are required.
-3. Allow the requested access. Setup registers the add-ins, verifies writing and read-back, and starts the helper automatically. Click **Done** when ready.
-4. For later updates, choose **Check for Updates** from the menu bar. After confirmation, the app downloads its update, replaces itself and reopens automatically. Existing permissions, certificates and drafts are retained. An active structure edit finishes before the update continues. If an older version reports an architecture error during installation, install the 2.0.2 DMG manually.
-5. If an Office access grant is missing, open setup or choose **Repair Add-in**. Adding Excel may require its first file-access and Automation grants.
-
-Closing the window keeps the helper running in the menu bar. Reopen the app from Applications to restore a hidden icon. The menu shows the current version. Updates show download progress and can be cancelled; after installation, the app reopens automatically.
-
-## Paste and edit
-
-1. Open a new or existing Word document, PowerPoint presentation or Excel workbook.
-2. Select a structure in ChemDraw and copy it with **⌘C**.
-3. Paste in Office with **⌘V**, right-click **Paste**, or the panel's **Paste editable drawing / 粘贴可编辑绘图** button.
-4. Double-click the drawing to edit it in ChemDraw. Press **⌘S** or choose **Save** to update the original Office image and continue editing. Close the ChemDraw document to return to the original Office document.
-5. Save your Office document whenever you choose. New, unsaved documents support direct paste, opening, and write-back.
-
-Pasting during an existing edit creates an independent drawing. The original edit keeps its Office document and ChemDraw target through window switches and Save As. The panel and setup window show operation progress, specific failure reasons, and the next action.
-
-## Frequently asked questions
-
-### How do I keep ChemDraw structures editable in Word for Mac?
-
-Paste through this add-in, then double-click the drawing to edit its chemical source. Saving in ChemDraw updates the original Office image. The same workflow supports PowerPoint and Excel. Follow the [quick start](docs/editable-chemdraw-office-mac.md).
-
-### Do I need to save a new Office document first?
-
-New, unsaved Word documents, PowerPoint presentations and Excel workbooks support pasting, opening and write-back. Save your Office document when you choose.
-
-### What about existing Windows ChemDraw OLE objects?
-
-Version 2.0.1 opens existing Windows ChemDraw OLE objects in Mac ChemDraw and saves edits back to the original Office document. Word and PowerPoint have live application checks; Excel has file-format and transaction checks, with application testing pending. See [version details](#version-201).
-
-### Where can I get help?
-
-The panel and setup window show the failed step and the next action. [Report an issue](https://github.com/BoeingART/chemdraw-add-in-for-mac/issues/new) with your macOS, ChemDraw, Office and add-in versions, the steps to reproduce the problem and the error text.
-
-## Local data and recovery
-
-Certificates, captured structures, and editing drafts remain in `~/Library/Application Support/ChemOffice/work` across upgrades. Each Office app exchanges previews through its own sandbox cache.
-
-Closing the original Word, PowerPoint or Excel document retains the latest local draft and closes its matching ChemDraw editing window. An interrupted edit can be resumed by double-clicking the original drawing. Closed drafts are retained under `recovery` when starting another edit.
-
-The helper captures chemical clipboard data during explicit paste operations, and editing runs locally. The optional Office panel connects to a local HTTPS service; its Office.js library loads from Microsoft's CDN.
-
-## Build and validation
-
-Source builds require Apple's command-line tools with Swift 5.7 or later. Run `zsh scripts/build.sh` for the current architecture or `zsh scripts/build.sh --universal` for Apple Silicon and Intel. See the [installation guide](docs/installation.md) for packaging and signing setup.
-
-PowerPoint OLE command-line tools are available after building:
+Requires Apple Command Line Tools (`xcode-select --install`, Swift 5.7+):
 
 ```sh
-build/chemoffice ole-extract input.pptx output.cdx
-build/chemoffice ole-export input.pptx edited.cdx new-copy.pptx
-build/chemoffice ole-new source.cdx new-presentation.pptx
+# Build for current architecture
+zsh scripts/build.sh
+
+# Build universal binary (arm64 + x86_64) and local-test DMG
+zsh scripts/package.sh --local-test
 ```
 
-These extract the first ChemDraw object, export an edited presentation copy, or create a new OLE presentation. Choose new output filenames. Run `zsh scripts/test-ole.sh` for OLE transport checks across Word, PowerPoint and Excel and PowerPoint adapter compilation.
+---
 
-Completed checks are recorded in [installation readiness](docs/installation-readiness-results.md) and [unsaved Office document checks](docs/unsaved-office-results.md). Practice documents are in [examples](examples/README.md).
+## License & Attribution
 
-Copyright 2026 ChemDraw Add-in for Mac contributors. Released under the [Apache License, Version 2.0](LICENSE).
+- Upstream project: [BoeingART/chemdraw-add-in-for-mac](https://github.com/BoeingART/chemdraw-add-in-for-mac)
+- Released under the [Apache License, Version 2.0](LICENSE).

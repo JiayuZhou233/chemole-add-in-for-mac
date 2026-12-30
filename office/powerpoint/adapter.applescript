@@ -303,6 +303,12 @@ on run argv
             return my resolveSelection(active presentation, targetText)
         else if actionName is "ole-resolve" then
             return my resolveSelection(my findDocument(item 2 of argv), item 3 of argv)
+        else if actionName is "context-existing" then
+            set p to active presentation
+            if (count argv) > 1 then set p to my findDocument(item 2 of argv)
+            set identityText to my existingID(p)
+            if identityText is "" then return ""
+            return "cfm-document:" & identityText
         else if actionName is "context" then
             if (count argv) > 2 then return my contextID(my findDocument(item 3 of argv), item 2 of argv)
             return my contextID(active presentation, item 2 of argv)

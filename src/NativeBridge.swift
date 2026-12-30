@@ -8,6 +8,8 @@ struct EditingSession: Codable {
     var syncedSourceRevision: String? = nil
     var previewWindowTitle: String? = nil
     var powerPointSlideID: Int? = nil
+    var pendingClaimTag: String? = nil
+    var documentNeedsContext: Bool? = nil
 }
 class NativeBridge {
     let root: URL, work: URL, home: URL
@@ -243,29 +245,42 @@ class NativeBridge {
         let rawPDF = ["powerpoint","word"].contains(host) && tag.hasPrefix("ChemOffice PDF Selection:")
         // Classify before assigning document/shape markers or disturbing an
         // existing draft. Foreign OLE objects and plain pictures keep Office's native activation.
+        // Defer document-ID and shape-claim writes until an actual edit is saved so
+        // read-only inspection never leaves Office Undo entries or marks the file dirty.
         var originalOLE: Data?
         var capturedSource: Data?
+        var needsContext = false
         let document: String
         if rawOLE {
             let target = try reference ?? automation.office("reference",host,[])
             let object = try automation.captureOLE(target,target:tag,host:host)
             capturedSource = try CompoundFile(object).chemdrawSource(); originalOLE = object
-            document = try automation.office("context",host,[UUID().uuidString.lowercased(),target])
+            let existing = (try? automation.office("context-existing",host,[target])) ?? ""
+            if existing.hasPrefix("cfm-document:") { document = existing }
+            else { document = target; needsContext = true }
         } else if rawPDF {
             let target = try reference ?? automation.office("reference",host,[])
             guard let source = try automation.captureEditablePDF(target,target:tag,host:host) else {
                 throw UnsupportedChemDrawOLE()
             }
             capturedSource = source
-            document = try automation.office("context",host,[UUID().uuidString.lowercased(),target])
-        } else { document = try automation.office("context",host,[UUID().uuidString.lowercased()]+(reference.map { [$0] } ?? [])) }
+            let existing = (try? automation.office("context-existing",host,[target])) ?? ""
+            if existing.hasPrefix("cfm-document:") { document = existing }
+            else { document = target; needsContext = true }
+        } else {
+            let target = try reference ?? automation.office("reference",host,[])
+            let existing = (try? automation.office("context-existing",host,[target])) ?? ""
+            if existing.hasPrefix("cfm-document:") { document = existing }
+            else { document = target; needsContext = true }
+        }
         let requestedID = (rawOLE || rawPDF) ? UUID().uuidString.lowercased() : try objectID(tag)
         _ = try reconcileDocumentLifecycle(confirmImmediately:true)
         if let previous = session {
             let path = URL(fileURLWithPath:previous.path)
-            if previous.host == host && previous.document == document && previous.id == requestedID {
+            let sameUnclaimed = (rawOLE || rawPDF) && previous.pendingClaimTag == tag
+            if previous.host == host && previous.document == document && (previous.id == requestedID || sameUnclaimed) {
                 if let app = previous.chemApplication { automation.useApplication(app) }
-                try automation.open(path); editingOpen = true; record("edit_resumed",["host":host,"drawing_id":requestedID,"document":document]); return
+                try automation.open(path); editingOpen = true; record("edit_resumed",["host":host,"drawing_id":previous.id,"document":document]); return
             }
             if previous.chemApplication?.kind == .indraw {
                 // Electron multi-tab windows cannot be queried per-tab; archive
@@ -282,7 +297,6 @@ class NativeBridge {
         if rawOLE || rawPDF {
             let source = capturedSource!
             envelope = try encodeSource(source,id:requestedID)
-            _ = try automation.office("ole-claim",host,[document,tag,figureMarker(requestedID,source:source)])
         } else {
             envelope = tag.hasPrefix("CFM1:") || tag.hasPrefix("CFM2:") ? tag : try payload(host,document,requestedID,location:tag == selection ? nil : selection)
         }
@@ -306,7 +320,7 @@ class NativeBridge {
         try decoded.source.write(to:path)
         try decoded.source.write(to:directory.appendingPathComponent("original."+ext))
         if let originalOLE { try originalOLE.write(to:directory.appendingPathComponent("original.ole")) }
-        session = EditingSession(host:host,document:document,id:decoded.id,path:path.path,originalTag:envelope,windowTitle:path.lastPathComponent,chemBundle:app.bundle,busy:false,chemApplication:app)
+        session = EditingSession(host:host,document:document,id:decoded.id,path:path.path,originalTag:envelope,windowTitle:path.lastPathComponent,chemBundle:app.bundle,busy:false,chemApplication:app,pendingClaimTag:(rawOLE || rawPDF) ? tag : nil,documentNeedsContext:needsContext ? true : nil)
         if host == "powerpoint", selection.hasPrefix("ChemOffice OLE Selection:") || selection.hasPrefix("ChemOffice PDF Selection:") {
             let parts = selection.split(separator:":",maxSplits:4)
             if parts.count == 5 && parts[2] == "at" { session?.powerPointSlideID = Int(parts[1]) }
@@ -429,7 +443,7 @@ class NativeBridge {
                         Thread.sleep(forTimeInterval:0.15)
                         automation.pruneInDrawOpenHistory()
                     }
-                    _ = try automation.activateOffice(current.host,current.document,current.id)
+                    _ = try automation.activateOffice(current.host,current.document,current.pendingClaimTag ?? current.id)
                     session = nil; try writeState()
                     record("closed_synced",["host":current.host,"drawing_id":current.id,"gesture":gesture])
                 } else {
@@ -453,17 +467,34 @@ class NativeBridge {
             }
             let newTag = try encodeSource(writeSource,id:current.id)
             let nativeOLE = automation.supportsNativeOLE(in:current.host) && automation.supportsNativeOLEWrite && (writeSource.starts(with:Data("VjCD0100".utf8)) || isInDrawIntSource(writeSource))
+            let lookupTarget = current.pendingClaimTag ?? current.id
             let original: Data?
             if nativeOLE, current.host == "powerpoint", let slideID = current.powerPointSlideID {
-                original = try automation.capturePowerPointUpdate(current.document,target:current.id,slideID:slideID)
+                original = try automation.capturePowerPointUpdate(current.document,target:lookupTarget,slideID:slideID)
             } else {
-                original = nativeOLE ? try automation.captureEditableOLE(current.document,target:current.id,host:current.host) : nil
+                original = nativeOLE ? try automation.captureEditableOLE(current.document,target:lookupTarget,host:current.host) : nil
             }
-            let oldTag = try original.map { try encodeSource(CompoundFile($0).chemdrawSource(),id:current.id) }
-                ?? payload(current.host,current.document,current.id)
+            let oldTag: String
+            if let original {
+                oldTag = try encodeSource(CompoundFile(original).chemdrawSource(),id:current.id)
+            } else if let claimTag = current.pendingClaimTag, ["powerpoint","word"].contains(current.host),
+                      let pdfSource = try automation.captureEditablePDF(current.document,target:claimTag,host:current.host) {
+                oldTag = try encodeSource(pdfSource,id:current.id)
+            } else {
+                oldTag = try payload(current.host,current.document,current.id)
+            }
             try require(oldTag == current.originalTag || oldTag == newTag,L("native.143"))
             let vector = try Data(contentsOf:image.deletingPathExtension().appendingPathExtension("svg"))
             let oldSource = try decodeSource(current.originalTag).source
+            if current.documentNeedsContext == true {
+                current.document = try automation.office("context",current.host,[UUID().uuidString.lowercased(),current.document])
+                current.documentNeedsContext = nil
+            }
+            if let claimTag = current.pendingClaimTag {
+                _ = try automation.office("ole-claim",current.host,[current.document,claimTag,figureMarker(current.id,source:oldSource)])
+                current.pendingClaimTag = nil
+            }
+            session = current; try writeState()
             let oldCachedSVG = try? Data(contentsOf:work.appendingPathComponent("figures/\(current.id)/\(sha256(oldSource)).svg"))
             let widthScale = proportionalWidthScale(oldSource:oldSource,newSource:writeSource,oldVector:oldCachedSVG,newVector:vector)
             let carrier = try createCarrier(writeSource,id:current.id,vector:vector)

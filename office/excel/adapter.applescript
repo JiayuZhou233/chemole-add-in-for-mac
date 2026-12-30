@@ -90,6 +90,12 @@ on run argv
             if matchingCount is 0 then return "closed"
             if matchingCount is 1 then return "open"
             return "ambiguous"
+        else if actionName is "context-existing" then
+            set book to active workbook
+            if (count argv) > 1 then set book to my findDocument(item 2 of argv)
+            set identityText to my existingID(book)
+            if identityText is "" then return ""
+            return "cfm-document:" & identityText
         else if actionName is "context" then
             if (count argv) > 2 then return my contextID(my findDocument(item 3 of argv), item 2 of argv)
             return my contextID(active workbook, item 2 of argv)

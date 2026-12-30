@@ -46,7 +46,8 @@ on matchesOpenDocument(d, referenceText)
             end repeat
             return false
         end if
-        return POSIX path of ((full name of d) as alias) is referenceText
+        if referenceText does not start with "/" then return name of d is referenceText
+        return my documentPath(d) is referenceText
     end tell
 end matchesOpenDocument
 
@@ -289,6 +290,12 @@ on run argv
         else if actionName is "selected" then
             if (count inline shapes of selection) is not 1 then return ""
             return my selectedFigureTag(active document, inline shape 1 of selection)
+        else if actionName is "context-existing" then
+            set d to active document
+            if (count argv) > 1 then set d to my findDocument(item 2 of argv)
+            set identityText to my existingID(d)
+            if identityText is "" then return ""
+            return "cfm-document:" & identityText
         else if actionName is "context" then
             if (count argv) > 2 then return my contextID(my findDocument(item 3 of argv), item 2 of argv)
             return my contextID(active document, item 2 of argv)
@@ -476,12 +483,17 @@ on run argv
         else if actionName is "activate" then
             set d to my findDocument(item 2 of argv)
             activate object d
-            repeat with pictureIndex from 1 to (count of inline shapes of d)
-                if my matchesSource(alternative text of inline shape pictureIndex of d, item 3 of argv) then
-                    select text object of inline shape pictureIndex of d
-                    exit repeat
-                end if
-            end repeat
+            try
+                set targetPic to my findFigure(d, item 3 of argv)
+                select text object of targetPic
+            on error
+                repeat with pictureIndex from 1 to (count of inline shapes of d)
+                    if my matchesSource(alternative text of inline shape pictureIndex of d, item 3 of argv) then
+                        select text object of inline shape pictureIndex of d
+                        exit repeat
+                    end if
+                end repeat
+            end try
             activate
             return "activated"
         end if

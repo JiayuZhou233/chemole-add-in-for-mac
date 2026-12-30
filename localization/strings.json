@@ -105,8 +105,8 @@
     ]
   },
   "native.024": {
-    "zh": "在ChemDraw中复制结构，到Word、PowerPoint或Excel粘贴。双击继续编辑，保存即可更新Office图片，关闭ChemDraw文档后可返回原文档。",
-    "en": "Copy a structure in ChemDraw and paste it into Word, PowerPoint or Excel. Double-click to edit, save to update the Office image, and close the ChemDraw document to return to your original document.",
+    "zh": "在 ChemDraw 或 InDraw 中复制结构（或在访达复制 .cdx 文件），到 Word、PowerPoint 或 Excel 粘贴。双击继续编辑，保存即可更新 Office 结构式，关闭编辑器后返回原文档。",
+    "en": "Copy a structure in ChemDraw or InDraw (or copy a .cdx file in Finder) and paste it into Word, PowerPoint or Excel. Double-click to edit, save to update Office, and close the editor to return to your document.",
     "locations": [
       "src/NativeApplication.swift"
     ]
@@ -469,8 +469,8 @@
     ]
   },
   "native.102": {
-    "zh": "请先安装并激活ChemDraw，然后点“重新检查”。",
-    "en": "Install and activate ChemDraw, then click “Check Again”.",
+    "zh": "请先安装 ChemDraw 或 InDraw，然后点“重新检查”。",
+    "en": "Install ChemDraw or InDraw, then choose Recheck.",
     "locations": [
       "src/NativeApplication.swift"
     ]

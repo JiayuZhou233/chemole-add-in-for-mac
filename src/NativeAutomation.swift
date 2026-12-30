@@ -517,7 +517,7 @@ class NativeAutomation: ChemistryAutomation {
         let preference = EditorPreference.load(work: NativePaths.work(root: root))
         guard let found = ChemDrawApplication.resolve(preference: preference, requiredKind: requiredKind) else {
             if requiredKind == .indraw {
-                throw ChemOfficeError(L("native.016") == "退出" ? "需要安装 InDraw 才能编辑此 .int 结构式。" : "InDraw is required to edit this .int structure.")
+                throw ChemOfficeError(NativeLocalization.currentLanguage == "zh" ? "需要安装 InDraw 才能编辑此 .int 结构式。" : "InDraw is required to edit this .int structure.")
             }
             throw ChemOfficeError(L("native.123"))
         }

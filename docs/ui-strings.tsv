@@ -16,7 +16,7 @@
 13	native.017	src/NativeApplication.swift	检查更新	Check for Updates		
 14	native.019	src/NativeApplication.swift	隐藏图标	Hide Icon		
 15	native.023	src/NativeApplication.swift	安装更新	Install Update		
-16	native.024	src/NativeApplication.swift	在ChemDraw中复制结构，到Word、PowerPoint或Excel粘贴。双击继续编辑，保存即可更新Office图片，关闭ChemDraw文档后可返回原文档。	Copy a structure in ChemDraw and paste it into Word, PowerPoint or Excel. Double-click to edit, save to update the Office image, and close the ChemDraw document to return to your original document.		
+16	native.024	src/NativeApplication.swift	在 ChemDraw 或 InDraw 中复制结构（或在访达复制 .cdx 文件），到 Word、PowerPoint 或 Excel 粘贴。双击继续编辑，保存即可更新 Office 结构式，关闭编辑器后返回原文档。	Copy a structure in ChemDraw or InDraw (or copy a .cdx file in Finder) and paste it into Word, PowerPoint or Excel. Double-click to edit, save to update Office, and close the editor to return to your document.		
 17	native.025	src/NativeApplication.swift	设置加载项	Add-in Setup		
 18	native.027	src/NativeApplication.swift	修复加载项	Repair Add-in		
 19	native.029	src/NativeApplication.swift	设置为开机启动项	Launch at Login		
@@ -72,7 +72,7 @@ Latest stable release on GitHub: {1}"
 65	native.097	src/NativeApplication.swift	配置失败：{0}。处理后点击“重新检查”。	Setup failed: {0}. Resolve the issue, then click “Check Again”.		
 66	native.098	src/NativeApplication.swift	重新授权文件访问	Authorize File Access Again		
 67	native.101	src/NativeApplication.swift	需要授权：在辅助功能中启用{0}；若开关已打开，请移除旧项并重新添加本应用。	Permission required: enable {0} in Accessibility. If already enabled, remove the old entry and add this app again.		
-68	native.102	src/NativeApplication.swift	请先安装并激活ChemDraw，然后点“重新检查”。	Install and activate ChemDraw, then click “Check Again”.		
+68	native.102	src/NativeApplication.swift	请先安装 ChemDraw 或 InDraw，然后点“重新检查”。	Install ChemDraw or InDraw, then choose Recheck.		
 69	native.103	src/NativeApplication.swift	请先安装Word、PowerPoint或Excel，然后点“重新检查”。	Install Word, PowerPoint or Excel, then click “Check Again”.		
 70	native.104	src/NativeApplication.swift	已暂停。点击“重新检查”恢复。	Paused. Click “Check Again” to resume.		
 71	native.106	src/NativeApplication.swift	正在启动并检查键盘与鼠标监听…	Starting and checking keyboard and mouse monitoring…		

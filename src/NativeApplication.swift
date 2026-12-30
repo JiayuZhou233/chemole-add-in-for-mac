@@ -150,7 +150,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
             let entry = button(title,action); actions.addArrangedSubview(entry)
         }
         stack.addArrangedSubview(actions); actions.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
-        let editorLabel = label(L("native.016") == "退出" ? "结构式编辑软件" : "Structure editor")
+        let editorLabel = label(NativeLocalization.currentLanguage == "zh" ? "结构式编辑软件" : "Structure editor")
         editorPopup = NSPopUpButton(frame:.zero,pullsDown:false)
         editorPopup.target = self; editorPopup.action = #selector(changeEditorPreference)
         updateEditorSelector()
@@ -164,7 +164,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         stack.addArrangedSubview(loginNote); loginNote.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true
     }
     func buildStatusItem() {
-        let zh = L("native.016") == "退出"
+        let zh = NativeLocalization.currentLanguage == "zh"
         statusItem = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
         statusItem.button?.image = NativeMenuIcon.image(at:root.appendingPathComponent("assets/menu-bar-icon.png"))
         statusItem.button?.toolTip = appName
@@ -202,7 +202,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         if !preview && !selfTest { updateEditorSelector(); updateLoginState() }
     }
     func updateEditorSelector() {
-        let zh = L("native.016") == "退出"
+        let zh = NativeLocalization.currentLanguage == "zh"
         let hasCD = !ChemDrawApplication.installed(kind:.chemdraw).isEmpty
         let hasID = !ChemDrawApplication.installed(kind:.indraw).isEmpty
         let cdTitle = hasCD
@@ -281,7 +281,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         stack.addArrangedSubview(finishButton)
     }
     var backgroundRunNote: String {
-        L("native.016") == "退出"
+        NativeLocalization.currentLanguage == "zh"
             ? "关闭窗口后继续在后台运行；可通过菜单栏图标快速切换编辑器、管理设置或退出，也可从“应用程序”或聚焦搜索重新打开此窗口。"
             : "Runs in the background after closing the window. Use the menu bar icon to switch editors, open settings, or quit, or reopen from Applications or Spotlight."
     }

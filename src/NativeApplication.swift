@@ -109,17 +109,38 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         refreshSetup(force:true)
     }
     private func handleAccessibilityChange() {
-        let sync: () -> Void = { [weak self] in
-            guard let self, !self.preview, !self.selfTest, !self.quitting else { return }
-            let trusted = AXIsProcessTrusted()
-            if !trusted {
-                self.handleAccessibilityRevoked(message: nil)
-            } else if !self.requirements.accessibility {
-                self.refreshSetup(force:true)
+        for delay in [0.0, 0.15, 0.5] {
+            if delay == 0 {
+                syncAccessibilityState(triggerRefreshIfNeeded: true)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.syncAccessibilityState(triggerRefreshIfNeeded: true)
+                }
             }
         }
-        sync()
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.15,execute:sync)
+    }
+    private func syncAccessibilityState(triggerRefreshIfNeeded: Bool) {
+        guard !preview && !selfTest && !quitting else { return }
+        let trusted = AXIsProcessTrusted()
+        if !trusted {
+            if requirements.accessibility || helper?.isRunning == true {
+                handleAccessibilityRevoked(message: nil)
+            }
+            return
+        }
+        let changed = !requirements.accessibility
+        requirements.accessibility = true
+        setDetail("accessibility", L("native.014"), complete: true)
+        if startup.shouldStart(requirements, processExists: helper != nil) {
+            launchHelper()
+        }
+        if changed {
+            if requirements.satisfied { setupAttentionShown = false }
+            renderSetup(ready: readyForUse)
+            if triggerRefreshIfNeeded && !requirements.satisfied {
+                refreshSetup(force: false)
+            }
+        }
     }
     private func handleAccessibilityRevoked(message:String?) {
         let wasTrusted = requirements.accessibility
@@ -133,11 +154,8 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
                 stoppingHelperForRevocation = true
                 helper.terminate()
             }
-            renderSetup(ready:false)
-            return
         }
         renderSetup(ready:false)
-        refreshSetup(force:true)
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
         showMain()
@@ -397,6 +415,11 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
             && Bundle.main.object(forInfoDictionaryKey:"LSUIElement") as? Bool == true
             && configurationButtons.allSatisfy { $0.target === self && $0.action != nil && responds(to:$0.action!) }
             && ["build/chemoffice","build/event-monitor","office/addin/manifest.xml","assets/demo.cdxml","assets/banner.svg","assets/menu-bar-icon.png"].allSatisfy { FileManager.default.fileExists(atPath:root.appendingPathComponent($0).path) }
+            && {
+                guard let iconFile = Bundle.main.object(forInfoDictionaryKey:"CFBundleIconFile") as? String, !iconFile.isEmpty else { return false }
+                let fileName = iconFile.hasSuffix(".icns") ? iconFile : iconFile + ".icns"
+                return FileManager.default.fileExists(atPath:root.appendingPathComponent(fileName).path)
+            }()
             && !mainWindow.contentView!.subviews.flatMap(\.subviews).contains { $0.identifier?.rawValue == "brand-banner" }
         var failure = HelperActivity()
         failure.operation = "save"; failure.error = "Test write-back failure"; failure.editing = true
@@ -425,10 +448,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
     }
     func refreshSetup(force:Bool = false) {
         guard !preview && !quitting else { return }
-        if !AXIsProcessTrusted(), let helper, helper.isRunning {
-            if !stoppingHelperForRevocation { handleAccessibilityRevoked(message:nil) }
-            return
-        }
+        syncAccessibilityState(triggerRefreshIfNeeded: false)
         if let helper {
             latestActivity = HelperActivity.read(work:work,pid:helper.processIdentifier)
             if !presentingOperationFailure, let notice = failurePresentation.notice(latestActivity) {
@@ -579,7 +599,11 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
                     NSApp.terminate(nil); return
                 }
                 if wasStoppingForRevocation || health?.phase == .accessibilityRevoked || !AXIsProcessTrusted() {
-                    self.handleAccessibilityRevoked(message:health?.message)
+                    if AXIsProcessTrusted() {
+                        self.syncAccessibilityState(triggerRefreshIfNeeded: true)
+                    } else {
+                        self.handleAccessibilityRevoked(message:health?.message)
+                    }
                     return
                 }
                 if self.startup.wantsRunning {

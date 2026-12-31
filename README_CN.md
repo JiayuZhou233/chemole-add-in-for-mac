@@ -56,19 +56,21 @@
 
 ### 本地环境：Mac + ChemDraw
 
-下表适用于本地使用 **Mac + MS Office + ChemDraw**（未安装 InDraw）的用户，对比安装 ChemOLE 插件前后的本地编辑体验及发往 **Win + ChemDraw（无插件）** 后的兼容表现：
+下表适用于本地使用 **Mac + MS Office + ChemDraw**（未安装 InDraw）的用户，对比无插件、原版插件（`ChemDraw Add-in for Mac` v2.1.1）与 ChemOLE 插件的本地编辑体验，以及发往 **Win + ChemDraw（无插件）** 后的兼容表现：
 
 <table>
   <thead>
     <tr>
       <th rowspan="2" align="left">文档来源</th>
-      <th colspan="2" align="center">能否编辑<br><em>(Mac, MS Office + ChemDraw)</em></th>
-      <th colspan="2" align="center">能否编辑<br><em>(本地编辑后传输至 Win, MS Office + ChemDraw)</em></th>
+      <th colspan="3" align="center">能否编辑<br><em>(Mac, MS Office + ChemDraw)</em></th>
+      <th colspan="3" align="center">能否编辑<br><em>(本地编辑后传输至 Win, MS Office + ChemDraw)</em></th>
     </tr>
     <tr>
       <th align="center">无插件</th>
+      <th align="center">原版插件<br><em>(ChemDraw Add-in for Mac)</em></th>
       <th align="center">本地安装 ChemOLE 插件</th>
       <th align="center">无插件</th>
+      <th align="center">原版插件<br><em>(ChemDraw Add-in for Mac)</em></th>
       <th align="center">本地安装 ChemOLE 插件</th>
     </tr>
   </thead>
@@ -77,27 +79,35 @@
       <td><strong>1. Win ChemDraw（无插件）</strong><br><em>(32/64 位标准 <code>.cdx</code> OLE)</em></td>
       <td align="center">❌ 不可编辑</td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">/</td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE，但 Win PPT 再编辑后易异常缩小)</em></td>
       <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE，自然尺寸不缩小)</em></td>
     </tr>
     <tr>
       <td><strong>2. Win InDraw（兼容模式，无插件）</strong><br><em>(标准 <code>.cdx</code> OLE)</em></td>
       <td align="center">❌ 不可编辑</td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">/</td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE，但 Win PPT 再编辑后易异常缩小)</em></td>
       <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE)</em></td>
     </tr>
     <tr>
       <td><strong>3. Mac ChemDraw（无插件）</strong><br><em>(旧版 Mac PDF，嵌 <code>CDXML</code>)</em></td>
       <td align="center">🟡 复制可编辑</td>
+      <td align="center">🟡 复制可编辑<br><em>(不支持旧版 PDF 双击提取)</em></td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">❌ 不可编辑</td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(需手动复制到 ChemDraw 编辑后再粘贴替换，非原位升级)</em></td>
       <td align="center"><strong>🟢 双击可编辑</strong><br><em>(由本机 ChemDraw SDK 自动转为标准 <code>.cdx</code> OLE 并原位升级)</em></td>
     </tr>
     <tr>
       <td><strong>4. Mac InDraw（无插件）</strong><br><em>(旧版 Mac PDF，嵌 <code>.int</code>)</em></td>
       <td align="center">❌ 不可编辑</td>
+      <td align="center">❌ 不可编辑</td>
       <td align="center">❌ 不可编辑<br><em>(<code>.int</code> 需本机同时安装 InDraw)</em></td>
+      <td align="center">/</td>
       <td align="center">/</td>
       <td align="center">/</td>
     </tr>
@@ -105,27 +115,34 @@
       <td><strong>5. Mac ChemDraw（含插件）</strong><br><em>(直接 <code>⌘C → Office ⌘V</code>，标准 <code>.cdx</code> OLE)</em></td>
       <td align="center">❌ 不可编辑</td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
+      <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">/</td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE，但 Win PPT 再编辑后易异常缩小)</em></td>
       <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE，自然尺寸不缩小)</em></td>
     </tr>
     <tr>
       <td><strong>6. Mac InDraw（含插件）</strong><br><em>(直接 <code>⌘C → Office ⌘V</code>，<code>.int</code> OLE)</em></td>
       <td align="center">❌ 不可编辑</td>
+      <td align="center">❌ 不可编辑</td>
       <td align="center">❌ 不可编辑<br><em>(<code>.int</code> 需本机同时安装 InDraw)</em></td>
+      <td align="center">/</td>
       <td align="center">/</td>
       <td align="center">/</td>
     </tr>
     <tr>
       <td><strong>7. 任意软件另存的 <code>.cdx</code> 文件（含插件，跨平台通用）</strong><br><em>(访达 <code>⌘C → Office ⌘V</code>，标准 <code>.cdx</code> OLE)</em></td>
       <td align="center">❌ 不可编辑</td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(仅可编辑已嵌入对象，不支持访达直接复制粘贴新建)</em></td>
       <td align="center"><strong>🟢 双击可编辑</strong></td>
       <td align="center">/</td>
+      <td align="center"><strong>🟢 双击可编辑</strong><br><em>(保持标准 <code>.cdx</code> OLE，但 Win PPT 再编辑后易异常缩小)</em></td>
       <td align="center"><strong>🟢 双击可编辑</strong><br><em>(写为标准 <code>.cdx</code> OLE，自然尺寸不缩小)</em></td>
     </tr>
   </tbody>
 </table>
 
 > **说明**：
+> - **与原版插件的体验差异**：即便在同为 **🟢 双击可编辑** 的场景下，原版插件（v2.1.1）仍不支持 ChemDraw 25 无窗口 SDK 渲染、Windows 同款等比缩放回写（增删结构易压扁键长）、访达 `.cdx` 直接粘贴及只看不改 0 条 Undo，且发往 Windows PowerPoint 再编辑后易出现尺寸异常缩小。
 > - **使用建议**：本地使用 Mac + ChemDraw 时，直接按 **来源 5（`⌘C → Office ⌘V`）** 粘贴即默认生成标准 `.cdx` OLE，无需另存文件；从访达粘贴任意外部 `.cdx` 文件（来源 7）也可直接通过本机 ChemDraw 无窗口渲染嵌入，无需额外预处理。
 > - **旧版 ChemDraw 提示**：来源 3 的自动 `CDXML → .cdx` 原位升级依赖 ChemDraw 25/26 内置 SDK；较早期版本 ChemDraw 会回写为载体 SVG（Mac 端仍可继续双击编辑），如需发给 Win + ChemDraw，可先另存为 `.cdx` 后按来源 7 方式重新插入。
 > - **双软件共存**：若本机同时安装了 ChemDraw 与 InDraw，来源 4 与来源 6 的 `.int` 结构式会自动路由至 InDraw 实现 **🟢 双击可编辑**。

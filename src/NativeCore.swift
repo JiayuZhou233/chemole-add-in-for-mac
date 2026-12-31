@@ -227,6 +227,7 @@ private func svgRendererTag(_ svg: Data) -> String {
     guard let text = String(data: svg.prefix(4096), encoding: .utf8) else { return "other" }
     if text.contains("pdfclip") || text.contains("id=\"pdf") { return "pdf-vector" }
     if text.contains("data:image/png;base64,") { return "png-fallback" }
+    if text.contains("ChemOLEInDrawTight") { return "indraw-svg-tight" }
     return "indraw-svg"
 }
 func proportionalWidthScale(oldSource: Data, newSource: Data, oldVector: Data?, newVector: Data) -> Double {
@@ -524,27 +525,98 @@ func sanitizeInDrawSVG(_ data: Data) throws -> Data {
     for node in try nodes(document, "//*") where forbidden.contains(node.localName ?? "") {
         node.detach()
     }
+    // Strip non-standard / invalid attributes (e.g. empty stroke-dasharray="", SVG 2 paint-order)
+    // that can cause Office's SVG renderer to fall back to low-res rasterization, remove
+    // invisible full-canvas spacer rects, and upgrade InDraw's grayish #111 ink to crisp #000000.
+    for node in try nodes(document, "//*") {
+        if node.localName == "rect",
+           attribute(node, "fill").lowercased() == "none",
+           attribute(node, "stroke").lowercased() == "none" {
+            node.detach()
+            continue
+        }
+        node.removeAttribute(forName: "paint-order")
+        if let dash = node.attribute(forName: "stroke-dasharray")?.stringValue,
+           dash.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            node.removeAttribute(forName: "stroke-dasharray")
+        }
+        for colorAttr in ["stroke", "fill"] {
+            if let value = node.attribute(forName: colorAttr)?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+               value == "#111" || value == "#111111" || value == "rgb(17,17,17)" || value == "rgb(17, 17, 17)" {
+                node.removeAttribute(forName: colorAttr)
+                node.addAttribute(XMLNode.attribute(withName: colorAttr, stringValue: "#000000") as! XMLNode)
+            }
+        }
+    }
     let existingViewBox = attribute(root, "viewBox").replacingOccurrences(of: ",", with: " ")
         .split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
-    let vbW: Double, vbH: Double
+    var vbX = 0.0, vbY = 0.0, vbW = 0.0, vbH = 0.0
     if existingViewBox.count == 4 && existingViewBox[2] > 0 && existingViewBox[3] > 0 {
+        vbX = existingViewBox[0]; vbY = existingViewBox[1]
         vbW = existingViewBox[2]; vbH = existingViewBox[3]
     } else {
         let w = Double(attribute(root, "width").replacingOccurrences(of: "px", with: "")) ?? 0
         let h = Double(attribute(root, "height").replacingOccurrences(of: "px", with: "")) ?? 0
         try require(w > 0 && h > 0, L("native.182"))
         vbW = w; vbH = h
-        root.removeAttribute(forName: "viewBox")
-        root.addAttribute(XMLNode.attribute(withName: "viewBox", stringValue: "0 0 \(w) \(h)") as! XMLNode)
     }
-    // Match PDFVectorWriter's intrinsic scale so Office preserves crisp vector
-    // dimensions without integer-pixel quantization on small structures.
-    let intrinsicWidth = 4096.0
-    let intrinsicHeight = intrinsicWidth * vbH / vbW
-    root.removeAttribute(forName: "width")
-    root.removeAttribute(forName: "height")
+    for attr in ["version", "x", "y", "width", "height", "viewBox"] { root.removeAttribute(forName: attr) }
+    let intrinsicWidth = 4096
     root.addAttribute(XMLNode.attribute(withName: "width", stringValue: String(intrinsicWidth)) as! XMLNode)
-    root.addAttribute(XMLNode.attribute(withName: "height", stringValue: String(intrinsicHeight)) as! XMLNode)
+    root.addAttribute(XMLNode.attribute(withName: "height", stringValue: String(Double(intrinsicWidth) * vbH / vbW)) as! XMLNode)
+    root.addAttribute(XMLNode.attribute(withName: "viewBox", stringValue: "\(vbX) \(vbY) \(vbW) \(vbH)") as! XMLNode)
+
+    let preCrop = document.xmlData(options: [])
+    // Tighten InDraw's generous outer whitespace padding by measuring actual rendered ink bounds,
+    // which handles paths, Bezier curves, text labels, and nested transforms identically.
+    if let probe = try? renderImage(preCrop, width: 1024),
+       let rgba = probe.bitmapData, probe.pixelsWide > 0, probe.pixelsHigh > 0 {
+        let pw = probe.pixelsWide, ph = probe.pixelsHigh, rowBytes = probe.bytesPerRow
+        var minX = pw, maxX = -1, minY = ph, maxY = -1
+        for y in 0..<ph {
+            let row = rgba.advanced(by: y * rowBytes)
+            for x in 0..<pw {
+                let r = Int(row[x * 4]), g = Int(row[x * 4 + 1]), b = Int(row[x * 4 + 2])
+                if r < 248 || g < 248 || b < 248 {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+            }
+        }
+        if maxX >= minX && maxY >= minY {
+            let inkMinX = vbX + (Double(minX) / Double(pw)) * vbW
+            let inkMaxX = vbX + (Double(maxX + 1) / Double(pw)) * vbW
+            let inkMinY = vbY + (Double(minY) / Double(ph)) * vbH
+            let inkMaxY = vbY + (Double(maxY + 1) / Double(ph)) * vbH
+            let inkW = max(1.0, inkMaxX - inkMinX), inkH = max(1.0, inkMaxY - inkMinY)
+            let pad = max(2.0, min(inkW, inkH) * 0.025)
+            let cropX = max(vbX, inkMinX - pad)
+            let cropY = max(vbY, inkMinY - pad)
+            let cropRight = min(vbX + vbW, inkMaxX + pad)
+            let cropBottom = min(vbY + vbH, inkMaxY + pad)
+            let cropW = cropRight - cropX, cropH = cropBottom - cropY
+            if cropW > 1.0 && cropH > 1.0 {
+                let wrapper = XMLElement(name: "g")
+                wrapper.addAttribute(XMLNode.attribute(withName: "id", stringValue: "ChemOLEInDrawTight") as! XMLNode)
+                wrapper.addAttribute(XMLNode.attribute(withName: "transform", stringValue: "translate(\(-cropX) \(-cropY))") as! XMLNode)
+                let movable = (root.children ?? []).filter { ($0 as? XMLElement)?.localName != "defs" }
+                for child in movable {
+                    child.detach()
+                    wrapper.addChild(child)
+                }
+                root.addChild(wrapper)
+                root.removeAttribute(forName: "width")
+                root.removeAttribute(forName: "height")
+                root.removeAttribute(forName: "viewBox")
+                root.addAttribute(XMLNode.attribute(withName: "width", stringValue: String(intrinsicWidth)) as! XMLNode)
+                root.addAttribute(XMLNode.attribute(withName: "height", stringValue: String(Double(intrinsicWidth) * cropH / cropW)) as! XMLNode)
+                root.addAttribute(XMLNode.attribute(withName: "viewBox", stringValue: "0 0 \(cropW) \(cropH)") as! XMLNode)
+            }
+        }
+    }
+
     let cleaned = document.xmlData(options: [])
     let reparsed = try xml(cleaned)
     try validateSVG(reparsed)
@@ -928,8 +1000,12 @@ func renderImage(_ data: Data, width: Int = 1024) throws -> NSBitmapImageRep {
     context.flushGraphics(); NSGraphicsContext.restoreGraphicsState()
     return bitmap
 }
-func renderPNG(_ svg: Data) throws -> Data {
-    guard let png = try renderImage(svg).representation(using: .png, properties: [:]) else { throw ChemOfficeError(L("native.197")) }
+func renderPNG(_ svg: Data, width: Int = 2048) throws -> Data {
+    var effectiveWidth = width
+    if let aspect = try? svgAspect(svg), aspect.isFinite, aspect > 0 {
+        effectiveWidth = max(256, min(width, Int((8000.0 / aspect).rounded())))
+    }
+    guard let png = try renderImage(svg, width: effectiveWidth).representation(using: .png, properties: [:]) else { throw ChemOfficeError(L("native.197")) }
     return png
 }
 // ChemDraw cannot export SVG artwork from a document with no objects. Keep a

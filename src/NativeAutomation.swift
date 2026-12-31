@@ -790,7 +790,14 @@ class NativeAutomation: ChemistryAutomation {
         let vector = image.deletingPathExtension().appendingPathExtension("svg")
         let app = try application()
         if app.kind == .indraw {
-            try exportInDrawVector(livePath:livePath ?? source,snapshot:source,vector:vector)
+            if source.pathExtension.lowercased() == "cdx",
+               let chemDraw = ChemDrawApplication.installed(kind:.chemdraw).first,
+               windowlessPDFSDK(chemDraw) != nil || (try? windowlessPDFRenderer(chemDraw)) != nil {
+                do { try exportVector(source,vector,application:chemDraw) }
+                catch { try exportInDrawVector(livePath:livePath ?? source,snapshot:source,vector:vector) }
+            } else {
+                try exportInDrawVector(livePath:livePath ?? source,snapshot:source,vector:vector)
+            }
         } else {
             try exportVector(source,vector,application:app)
         }

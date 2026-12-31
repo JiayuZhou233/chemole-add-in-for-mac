@@ -227,14 +227,25 @@ enum ChemDrawOLE {
         }
         throw ChemOfficeError(L("ole.cdx"))
     }
-    private static func bitmapEMF(preview:Data, width:Int = 640) throws -> (emf:Data, hmW:Int, hmH:Int) {
-        // Real 300-DPI Windows EMF (EMR_HEADER + EMR_STRETCHDIBITS + EMR_EOF)
+    private static func bitmapEMF(preview:Data, width:Int = 1280) throws -> (emf:Data, hmW:Int, hmH:Int) {
+        // High-DPI Windows EMF (EMR_HEADER + EMR_STRETCHDIBITS + EMR_EOF)
         // so Windows InDraw (InDrawPlugin.exe) returns a crisp visible preview
-        // to Windows PowerPoint/Word instead of a blank frame.
-        let bitmap = try renderImage(preview, width: width)
+        // to Windows PowerPoint/Word while keeping the exact physical extent (5419 HIMETRIC wide).
+        var targetWidth = width
+        if let probe = NSBitmapImageRep(data: preview), probe.pixelsWide > 0, probe.pixelsHigh > 0 {
+            let aspect = Double(probe.pixelsHigh) / Double(probe.pixelsWide)
+            if aspect > 1.0 {
+                targetWidth = max(640, Int((Double(width) / aspect.squareRoot()).rounded()))
+            }
+        }
+        let bitmap = try renderImage(preview, width: targetWidth)
         let w = max(1, bitmap.pixelsWide), h = max(1, bitmap.pixelsHigh)
-        let hmW = max(100, Int((Double(w) * 2540.0 / 300.0).rounded()))
-        let hmH = max(100, Int((Double(h) * 2540.0 / 300.0).rounded()))
+        // Scale DPI proportionally with pixel width so physical HIMETRIC size matches 640px @ 300 DPI.
+        let dpi = 300.0 * Double(w) / 640.0
+        let hmW = max(100, Int((Double(w) * 2540.0 / dpi).rounded()))
+        let hmH = max(100, Int((Double(h) * 2540.0 / dpi).rounded()))
+        let pxPerMeter = Int((dpi / 0.0254).rounded())
+        let devPx = Int((dpi * 10.0).rounded())
         let stride = (w * 3 + 3) / 4 * 4
         guard let rgba = bitmap.bitmapData else { throw ChemOfficeError(L("native.196")) }
         var pixels = Data(count: stride * h)
@@ -253,7 +264,7 @@ enum ChemDrawOLE {
         var bmi = Data()
         for v in [40, w, h] { bmi.appendLE(v) }
         bmi.appendLE(1, count: 2); bmi.appendLE(24, count: 2)
-        for v in [0, pixels.count, 11811, 11811, 0, 0] { bmi.appendLE(v) }
+        for v in [0, pixels.count, pxPerMeter, pxPerMeter, 0, 0] { bmi.appendLE(v) }
 
         let stretchSize = 80 + bmi.count + pixels.count
         var stretch = Data()
@@ -285,8 +296,8 @@ enum ChemDrawOLE {
         emf.appendLE(1, count: 2)     // nHandles
         emf.appendLE(0, count: 2)     // sReserved
         for v in [0, 0, 0] { emf.appendLE(v) } // nDescription, offDescription, nPalEntries
-        // szlDevice (3000x3000 px) / szlMillimeters (254x254 mm) = exact 300 DPI
-        for v in [3000, 3000, 254, 254] { emf.appendLE(v) }
+        // szlDevice / szlMillimeters (254x254 mm = 10x10 in) = exact dpi
+        for v in [devPx, devPx, 254, 254] { emf.appendLE(v) }
         emf.append(stretch)
         // EMR_EOF (20 bytes)
         for v in [14, 20, 0, 16, 20] { emf.appendLE(v) }

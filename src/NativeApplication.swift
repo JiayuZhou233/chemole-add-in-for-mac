@@ -42,9 +42,12 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
     var details = [String:NSTextField]()
     var finishButton: NSButton!
     var timer: Timer?
+    var terminationSignal: DispatchSourceSignal?
     var accessibilityObserver: NSObjectProtocol?
     var accessibilitySettleUntil = Date.distantPast
     var accessibilitySyncWorkItem: DispatchWorkItem?
+    let trustProbeQueue = DispatchQueue(label: "com.chemole_addin.mac.trust-probe")
+    var trustProbeInFlight = false
     var setupAttentionShown = false
     var checking = false
     var officeAccessDenied = Set<String>()
@@ -100,6 +103,11 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
             showSetup()
             if !AXIsProcessTrusted() { requestAccessibility() }
         }
+        signal(SIGTERM, SIG_IGN)
+        let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        termSource.setEventHandler { NSApp.terminate(nil) }
+        termSource.resume()
+        terminationSignal = termSource
         accessibilityObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("com.apple.accessibility.api"),
             object: nil,
@@ -110,23 +118,38 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         timer = Timer.scheduledTimer(withTimeInterval:2,repeats:true) { [weak self] _ in self?.refreshSetup() }
         refreshSetup(force:true)
     }
-    private func handleAccessibilityChange() {
-        // System Settings posts com.apple.accessibility.api ~5-20ms BEFORE tccd commits
-        // the new Accessibility state, and HIServices clears its AXIsProcessTrusted()
-        // cache on this notification. Defer reading until after tccd commits so we never
-        // latch the stale pre-toggle value into HIServices' cache.
-        accessibilitySettleUntil = Date().addingTimeInterval(0.25)
-        accessibilitySyncWorkItem?.cancel()
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.syncAccessibilityState(triggerRefreshIfNeeded: true)
+    private func liveAccessibilityTrustedSync() -> Bool {
+        let monitorURL = root.appendingPathComponent("build/event-monitor")
+        guard FileManager.default.isExecutableFile(atPath: monitorURL.path) else {
+            return AXIsProcessTrusted()
         }
-        accessibilitySyncWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: workItem)
+        let probe = Process()
+        probe.executableURL = monitorURL
+        probe.arguments = ["--check-trusted"]
+        probe.standardOutput = FileHandle.nullDevice
+        probe.standardError = FileHandle.nullDevice
+        do {
+            try probe.run()
+            probe.waitUntilExit()
+            return probe.terminationStatus == 0
+        } catch {
+            return AXIsProcessTrusted()
+        }
     }
-    private func syncAccessibilityState(triggerRefreshIfNeeded: Bool) {
+    private func probeLiveAccessibility(completion: @escaping (Bool) -> Void) {
+        guard !trustProbeInFlight else { return }
+        trustProbeInFlight = true
+        trustProbeQueue.async { [weak self] in
+            guard let self else { return }
+            let trusted = self.liveAccessibilityTrustedSync()
+            DispatchQueue.main.async { [weak self] in
+                self?.trustProbeInFlight = false
+                completion(trusted)
+            }
+        }
+    }
+    private func applyAccessibilityTrust(_ trusted: Bool, triggerRefreshIfNeeded: Bool) {
         guard !preview && !selfTest && !quitting else { return }
-        guard Date() >= accessibilitySettleUntil else { return }
-        let trusted = AXIsProcessTrusted()
         if !trusted {
             if requirements.accessibility || helper?.isRunning == true {
                 handleAccessibilityRevoked(message: nil)
@@ -148,6 +171,25 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
             if triggerRefreshIfNeeded && !requirements.satisfied {
                 refreshSetup(force: false)
             }
+        }
+    }
+    private func handleAccessibilityChange() {
+        // System Settings posts com.apple.accessibility.api ~5-20ms BEFORE tccd commits
+        // the new Accessibility state. Probe via a fresh child process after settle delay
+        // so neither HIServices' cache nor TCCAccessResetInternal (-) can leave stale state.
+        accessibilitySettleUntil = Date().addingTimeInterval(0.25)
+        accessibilitySyncWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.syncAccessibilityState(triggerRefreshIfNeeded: true)
+        }
+        accessibilitySyncWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.30, execute: workItem)
+    }
+    private func syncAccessibilityState(triggerRefreshIfNeeded: Bool) {
+        guard !preview && !selfTest && !quitting else { return }
+        guard Date() >= accessibilitySettleUntil else { return }
+        probeLiveAccessibility { [weak self] trusted in
+            self?.applyAccessibilityTrust(trusted, triggerRefreshIfNeeded: triggerRefreshIfNeeded)
         }
     }
     private func handleAccessibilityRevoked(message:String?) {
@@ -456,7 +498,10 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
     }
     func refreshSetup(force:Bool = false) {
         guard !preview && !quitting else { return }
-        syncAccessibilityState(triggerRefreshIfNeeded: false)
+        let systemSettingsActive = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.systempreferences"
+        if !requirements.satisfied || !helperReady || systemSettingsActive {
+            syncAccessibilityState(triggerRefreshIfNeeded: false)
+        }
         if let helper {
             latestActivity = HelperActivity.read(work:work,pid:helper.processIdentifier)
             if !presentingOperationFailure, let notice = failurePresentation.notice(latestActivity) {
@@ -495,6 +540,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
                 verifiedHosts.removeAll()
                 failure = error.localizedDescription
             }
+            let liveTrusted = liveAccessibilityTrustedSync()
             DispatchQueue.main.async { [self] in
                 checking = false
                 officeAccessRepairInProgress = false
@@ -503,7 +549,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
                 let word = !hosts.contains("word") || (failure == nil && installer.hostIssues["word"] == nil)
                 let powerpoint = !hosts.contains("powerpoint") || (failure == nil && installer.hostIssues["powerpoint"] == nil)
                 let excel = !hosts.contains("excel") || (failure == nil && installer.hostIssues["excel"] == nil)
-                let trusted = Date() >= accessibilitySettleUntil ? AXIsProcessTrusted() : requirements.accessibility
+                let trusted = Date() >= accessibilitySettleUntil ? liveTrusted : requirements.accessibility
                 requirements = SetupRequirements(word:word,powerpoint:powerpoint,excel:excel,accessibility:trusted,applications:hasChemDraw && !hosts.isEmpty)
                 for (host,name,ok) in [("word","Word",word),("powerpoint","PowerPoint",powerpoint),("excel","Excel",excel)] {
                     let text: String
@@ -586,6 +632,9 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
             output = try FileHandle(forWritingTo:log); output?.seekToEndOfFile()
             let process = Process()
             process.executableURL = root.appendingPathComponent("build/chemoffice"); process.arguments = ["run"]
+            var env = ProcessInfo.processInfo.environment
+            env["CFM_PARENT_PID"] = String(getpid())
+            process.environment = env
             process.standardOutput = output; process.standardError = output
             observeHelperExit(process)
             try process.run(); helper = process; helperMessage = L("native.106")
@@ -607,13 +656,13 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
                     self.shutdownTimeout?.cancel(); self.shutdownTimeout = nil
                     NSApp.terminate(nil); return
                 }
-                let trusted = Date() >= self.accessibilitySettleUntil ? AXIsProcessTrusted() : false
-                if wasStoppingForRevocation || health?.phase == .accessibilityRevoked || !trusted {
-                    if trusted {
-                        self.syncAccessibilityState(triggerRefreshIfNeeded: true)
-                    } else {
-                        self.handleAccessibilityRevoked(message:health?.message)
-                    }
+                if wasStoppingForRevocation || health?.phase == .accessibilityRevoked {
+                    self.handleAccessibilityRevoked(message:health?.message)
+                    self.syncAccessibilityState(triggerRefreshIfNeeded: true)
+                    return
+                }
+                if Date() >= self.accessibilitySettleUntil, !self.liveAccessibilityTrustedSync() {
+                    self.handleAccessibilityRevoked(message:health?.message)
                     return
                 }
                 if self.startup.wantsRunning {
@@ -680,6 +729,8 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         }
         shutdownTimeout?.cancel(); shutdownTimeout = nil
         timer?.invalidate()
+        terminationSignal?.cancel()
+        terminationSignal = nil
         accessibilitySyncWorkItem?.cancel()
         accessibilitySyncWorkItem = nil
         if let accessibilityObserver {

@@ -12,6 +12,7 @@ class NativeMonitorRuntime {
     var stopped = false
     var savedChanges: NativeSavedChanges?
     var documentTimer: DispatchSourceTimer?
+    var parentWatchdog: DispatchSourceTimer?
     var documentCheckFailure: String?
     var failureMessage: String?
     var accessibilityRevoked = false
@@ -144,6 +145,19 @@ class NativeMonitorRuntime {
             let source = DispatchSource.makeSignalSource(signal:signalNumber,queue:worker)
             source.setEventHandler { [weak self] in self?.stop() }; source.resume(); signals.append(source)
         }
+        if let rawParent = ProcessInfo.processInfo.environment["CFM_PARENT_PID"],
+           let expectedParent = Int32(rawParent), expectedParent > 1 {
+            let watchdog = DispatchSource.makeTimerSource(queue:worker)
+            watchdog.schedule(deadline:.now()+0.5,repeating:.milliseconds(500),leeway:.milliseconds(100))
+            watchdog.setEventHandler { [weak self] in
+                guard getppid() == expectedParent && kill(expectedParent,0) == 0 else {
+                    self?.stop()
+                    return
+                }
+            }
+            parentWatchdog = watchdog
+            watchdog.resume()
+        }
         DispatchQueue.global().async { [self] in
             do {
                 try readMonitorEvents(pipe.fileHandleForReading) { event in
@@ -181,6 +195,7 @@ class NativeMonitorRuntime {
     }
     func stop(status:Int32 = 0) -> Never {
         if stopped { exit(0) }; stopped = true
+        parentWatchdog?.cancel(); parentWatchdog = nil
         documentTimer?.cancel(); documentTimer = nil
         savedChanges?.stop(); server?.stop(); if process.isRunning { process.terminate(); process.waitUntilExit() }
         bridge.session?.busy = false; try? bridge.writeState(); bridge.record("stopped")

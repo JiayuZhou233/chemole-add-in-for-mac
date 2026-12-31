@@ -28,6 +28,9 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--is-running
     print(runningApplication(CommandLine.arguments[2]) == nil ? "no" : "yes")
     exit(0)
 }
+if CommandLine.arguments.dropFirst().first == "--check-trusted" {
+    exit(AXIsProcessTrusted() ? 0 : 1)
+}
 if [5,6].contains(CommandLine.arguments.count) && CommandLine.arguments[1] == "--native-ole-open" {
     let host = CommandLine.arguments.count == 6 ? CommandLine.arguments[5] : "powerpoint"
     guard let office = OfficeHost(rawValue:host), let app = runningApplication(office.bundle),
@@ -301,6 +304,8 @@ var tapTornDown = false
 var accessibilityRevoked = false
 var accessibilitySettleUntil = Date.distantPast
 var accessibilityCheckWorkItem: DispatchWorkItem?
+let trustProbeQueue = DispatchQueue(label: "com.chemole_addin.mac.monitor.trust-probe")
+var trustProbeInFlight = false
 
 @Sendable func teardownTap() {
     guard !tapTornDown else { return }
@@ -837,9 +842,39 @@ let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSW
           OfficeHost(bundle:bundle) != nil || bundle == state()["chemBundle"] as? String else { return }
     emit(["event":"applicationExited","bundle":bundle])
 }
+let monitorExecutablePath = CommandLine.arguments[0]
+func probeTrustWhileSystemSettingsFrontmost() {
+    guard !accessibilityRevoked, !tapTornDown, !trustProbeInFlight,
+          Date() >= accessibilitySettleUntil,
+          NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.systempreferences" else { return }
+    trustProbeInFlight = true
+    trustProbeQueue.async {
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: monitorExecutablePath)
+        probe.arguments = ["--check-trusted"]
+        probe.standardOutput = FileHandle.nullDevice
+        probe.standardError = FileHandle.nullDevice
+        var trusted = true
+        do {
+            try probe.run()
+            probe.waitUntilExit()
+            trusted = probe.terminationStatus == 0
+        } catch {
+            trusted = true
+        }
+        DispatchQueue.main.async {
+            trustProbeInFlight = false
+            if !trusted { revokeAccessibilityAndExit() }
+        }
+    }
+}
 monitorLoop.run(
-    parentIsAlive: { getppid() == parentPID && kill(parentPID, 0) == 0 },
-    cleanup: { teardownTap() }
+    parentIsAlive: {
+        probeTrustWhileSystemSettingsFrontmost()
+        return getppid() == parentPID && kill(parentPID, 0) == 0
+    },
+    cleanup: { teardownTap() },
+    interval: 0.5
 )
 accessibilityCheckWorkItem?.cancel()
 DistributedNotificationCenter.default().removeObserver(accessibilityObserver)

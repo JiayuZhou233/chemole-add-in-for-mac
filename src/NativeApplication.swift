@@ -101,7 +101,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
         let newHost = OfficeHost.allCases.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0.bundle) != nil && !configured.contains($0.rawValue) }
         if ApplicationLaunchPolicy.showsSetup(requested:setupRequested || newHost,completedVersion:completed,currentVersion:version) {
             showSetup()
-            if !AXIsProcessTrusted() { requestAccessibility() }
+            if !liveAccessibilityTrustedSync() { requestAccessibility() }
         }
         signal(SIGTERM, SIG_IGN)
         let termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
@@ -121,7 +121,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
     private func liveAccessibilityTrustedSync() -> Bool {
         let monitorURL = root.appendingPathComponent("build/event-monitor")
         guard FileManager.default.isExecutableFile(atPath: monitorURL.path) else {
-            return AXIsProcessTrusted()
+            return CGPreflightPostEventAccess()
         }
         let probe = Process()
         probe.executableURL = monitorURL
@@ -133,7 +133,7 @@ final class ChemOfficeApplication: NSObject, NSApplicationDelegate, NSMenuDelega
             probe.waitUntilExit()
             return probe.terminationStatus == 0
         } catch {
-            return AXIsProcessTrusted()
+            return CGPreflightPostEventAccess()
         }
     }
     private func probeLiveAccessibility(completion: @escaping (Bool) -> Void) {

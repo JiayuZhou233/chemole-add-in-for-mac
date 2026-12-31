@@ -29,7 +29,11 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--is-running
     exit(0)
 }
 if CommandLine.arguments.dropFirst().first == "--check-trusted" {
-    exit(AXIsProcessTrusted() ? 0 : 1)
+    // CGPreflightPostEventAccess() performs a read-only TCCAccessPreflight check
+    // instead of AXIsProcessTrusted() (which calls TCCAccessRequest and silently
+    // re-inserts a deleted app back into System Settings -> Accessibility).
+    // Running it in a fresh short-lived child process avoids SkyLight's per-process cache.
+    exit(CGPreflightPostEventAccess() ? 0 : 1)
 }
 if [5,6].contains(CommandLine.arguments.count) && CommandLine.arguments[1] == "--native-ole-open" {
     let host = CommandLine.arguments.count == 6 ? CommandLine.arguments[5] : "powerpoint"
@@ -329,6 +333,36 @@ var trustProbeInFlight = false
     emit(["event": "accessibilityRevoked", "message": L("native.005")])
     monitorLoop.stop()
 }
+
+let monitorExecutablePath = CommandLine.arguments[0]
+func probeTrustAsync(requireSystemSettingsFrontmost: Bool) {
+    guard !accessibilityRevoked, !tapTornDown, !trustProbeInFlight,
+          Date() >= accessibilitySettleUntil else { return }
+    if requireSystemSettingsFrontmost,
+       NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.apple.systempreferences" {
+        return
+    }
+    trustProbeInFlight = true
+    trustProbeQueue.async {
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: monitorExecutablePath)
+        probe.arguments = ["--check-trusted"]
+        probe.standardOutput = FileHandle.nullDevice
+        probe.standardError = FileHandle.nullDevice
+        var trusted = true
+        do {
+            try probe.run()
+            probe.waitUntilExit()
+            trusted = probe.terminationStatus == 0
+        } catch {
+            trusted = true
+        }
+        DispatchQueue.main.async {
+            trustProbeInFlight = false
+            if !trusted { revokeAccessibilityAndExit() }
+        }
+    }
+}
 var interceptedClick = InterceptedMouseClick<() -> Void>()
 var inDrawTouchedSessionID: String?
 
@@ -431,6 +465,16 @@ func serviceCloseWindow(_ point: CGPoint, _ expected: String, isInDraw: Bool = f
 private func scriptLiteral(_ value:String) -> String {
     "\""+value.replacingOccurrences(of:"\\",with:"\\\\").replacingOccurrences(of:"\"",with:"\\\"").replacingOccurrences(of:"\r",with:"\\r").replacingOccurrences(of:"\n",with:"\\n")+"\""
 }
+private var compiledSelectionScripts = [String: NSAppleScript]()
+private func cachedSelectionScript(key: String, source: String) -> NSAppleScript? {
+    if let existing = compiledSelectionScripts[key] { return existing }
+    guard let script = NSAppleScript(source: source) else { return nil }
+    var compileError: NSDictionary?
+    if script.compileAndReturnError(&compileError) {
+        compiledSelectionScripts[key] = script
+    }
+    return script
+}
 func selectedOfficeFigure(_ host: String) -> (tag:String,reference:String?)? {
     let excelName = host == "excel" ? selectedExcelDrawingName() : nil
     let source: String
@@ -516,7 +560,13 @@ func selectedOfficeFigure(_ host: String) -> (tag:String,reference:String?)? {
         """
     }
     var error: NSDictionary?
-    guard let script = NSAppleScript(source: source) else { return nil }
+    let script: NSAppleScript?
+    if host == "excel" && excelName != nil {
+        script = NSAppleScript(source: source)
+    } else {
+        script = cachedSelectionScript(key: host, source: source)
+    }
+    guard let script else { return nil }
     let result = script.executeAndReturnError(&error)
     let reference = result.atIndex(2)?.stringValue
     guard let value = result.atIndex(1)?.stringValue,
@@ -658,11 +708,11 @@ func capturePaste(_ item:(String,Data,Int),host:String,menuPID:pid_t? = nil,menu
     } else { emit(result) }
 }
 
-// Query the frontmost window under `point` directly from WindowServer (~0.2ms)
+// Query the frontmost layer-0 window under `point` directly from WindowServer (~0.2ms)
 // without sending any synchronous AXUIElement IPC to the Office app's main thread.
 // Sending AX IPC inside a CGEventTap during a title-bar double-click interferes
 // with macOS Sequoia's window fill/zoom gesture (causing zoom-then-snap-back).
-func officeFrontWindowBounds(pid: pid_t, containing point: CGPoint) -> CGRect? {
+func frontWindowAtPoint(_ point: CGPoint) -> (pid: pid_t, frame: CGRect)? {
     guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
         return nil
     }
@@ -672,11 +722,17 @@ func officeFrontWindowBounds(pid: pid_t, containing point: CGPoint) -> CGRect? {
               let dict = info[kCGWindowBounds as String] as? NSDictionary,
               let rect = CGRect(dictionaryRepresentation: dict),
               rect.width > 50, rect.height > 50,
-              rect.contains(point) else { continue }
-        guard (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid else { return nil }
-        return rect
+              rect.contains(point),
+              let owner = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+              owner > 0 else { continue }
+        return (pid_t(owner), rect)
     }
     return nil
+}
+
+func officeFrontWindowBounds(pid: pid_t, containing point: CGPoint) -> CGRect? {
+    guard let front = frontWindowAtPoint(point), front.pid == pid else { return nil }
+    return front.frame
 }
 
 func isDoubleClickOnOfficeCanvas(at point: CGPoint, pid: pid_t, host: String) -> Bool {
@@ -689,11 +745,18 @@ func isDoubleClickOnOfficeCanvas(at point: CGPoint, pid: pid_t, host: String) ->
     }
 
     let axApp = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(axApp, 0.05)
+    AXUIElementSetMessagingTimeout(axApp, 0.12)
 
     var hit: AXUIElement?
-    guard AXUIElementCopyElementAtPosition(axApp, Float(point.x), Float(point.y), &hit) == .success,
-          let hitElement = hit else { return false }
+    let hitStatus = AXUIElementCopyElementAtPosition(axApp, Float(point.x), Float(point.y), &hit)
+    if hitStatus == .cannotComplete {
+        // Freshly opened Office windows lazily initialize their AX tree on the first
+        // hit-test, which can briefly exceed the timeout. Since WindowServer bounds
+        // already excluded the title bar and status bar, fall through to Office's own
+        // pane/selection check rather than silently dropping the first double-click.
+        return true
+    }
+    guard hitStatus == .success, let hitElement = hit else { return false }
 
     var current: AXUIElement? = hitElement
     for depth in 0..<14 {
@@ -728,12 +791,13 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     if event.getIntegerValueField(.eventSourceUserData) == nativeOLEReplaySignature { return Unmanaged.passUnretained(event) }
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         interceptedClick.reset()
-        if Date() >= accessibilitySettleUntil && !AXIsProcessTrusted() {
-            revokeAccessibilityAndExit()
-            return Unmanaged.passUnretained(event)
+        if Date() >= accessibilitySettleUntil {
+            probeTrustAsync(requireSystemSettingsFrontmost: false)
         }
-        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-        emit(["event": "tapResumed"])
+        if !accessibilityRevoked && !tapTornDown, let tap {
+            CGEvent.tapEnable(tap: tap, enable: true)
+            emit(["event": "tapResumed"])
+        }
         return Unmanaged.passUnretained(event)
     }
     // A missing release, a disabled tap or an app switch must not leave a flag
@@ -759,7 +823,14 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
         }
     }
     let targetPID = pid_t(event.getIntegerValueField(.eventTargetUnixProcessID))
-    let recipient = targetPID > 0 ? NSRunningApplication(processIdentifier: targetPID) : nil
+    var recipient = targetPID > 0 ? NSRunningApplication(processIdentifier: targetPID) : nil
+    // Under cgSessionEventTap (tapPoint=1), eventTargetUnixProcessID is often 0.
+    // On double-clicks, resolve the layer-0 window owner directly from WindowServer
+    // so a freshly opened/activated Office window never lags behind NSWorkspace's cache.
+    if recipient == nil && type == .leftMouseDown && event.getIntegerValueField(.mouseEventClickState) == 2,
+       let windowOwner = frontWindowAtPoint(event.location)?.pid {
+        recipient = NSRunningApplication(processIdentifier: windowOwner)
+    }
     let target = recipient ?? NSWorkspace.shared.frontmostApplication
     if type == .leftMouseUp {
         let release = interceptedClick.release(targetPID:target?.processIdentifier ?? targetPID,
@@ -869,7 +940,7 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     return Unmanaged.passUnretained(event)
 }
 
-guard AXIsProcessTrusted() else {
+guard CGPreflightPostEventAccess() else {
     emit(["event": "fatal", "message": L("native.005")])
     exit(2)
 }
@@ -897,16 +968,15 @@ let accessibilityObserver = DistributedNotificationCenter.default().addObserver(
     object: nil,
     queue: .main
 ) { _ in
-    // com.apple.accessibility.api fires ~5-20ms before TCCAccessSetInternal commits
-    // and clears HIServices' in-process AXIsProcessTrusted() cache. Wait 200ms before
-    // querying AXIsProcessTrusted() so we always read the committed post-toggle state.
+    // com.apple.accessibility.api fires ~5-20ms before TCCAccessSetInternal commits.
+    // Wait 200ms and run our read-only child probe so we never call TCCAccessRequest.
     accessibilitySettleUntil = Date().addingTimeInterval(0.20)
     accessibilityCheckWorkItem?.cancel()
     let workItem = DispatchWorkItem {
-        if !AXIsProcessTrusted() { revokeAccessibilityAndExit() }
+        probeTrustAsync(requireSystemSettingsFrontmost: false)
     }
     accessibilityCheckWorkItem = workItem
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.20, execute: workItem)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: workItem)
 }
 let focusObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didDeactivateApplicationNotification,object:nil,queue:.main) { _ in invalidatePasteMenu() }
 let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didTerminateApplicationNotification,object:nil,queue:.main) { note in
@@ -915,35 +985,9 @@ let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSW
           OfficeHost(bundle:bundle) != nil || bundle == state()["chemBundle"] as? String else { return }
     emit(["event":"applicationExited","bundle":bundle])
 }
-let monitorExecutablePath = CommandLine.arguments[0]
-func probeTrustWhileSystemSettingsFrontmost() {
-    guard !accessibilityRevoked, !tapTornDown, !trustProbeInFlight,
-          Date() >= accessibilitySettleUntil,
-          NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.systempreferences" else { return }
-    trustProbeInFlight = true
-    trustProbeQueue.async {
-        let probe = Process()
-        probe.executableURL = URL(fileURLWithPath: monitorExecutablePath)
-        probe.arguments = ["--check-trusted"]
-        probe.standardOutput = FileHandle.nullDevice
-        probe.standardError = FileHandle.nullDevice
-        var trusted = true
-        do {
-            try probe.run()
-            probe.waitUntilExit()
-            trusted = probe.terminationStatus == 0
-        } catch {
-            trusted = true
-        }
-        DispatchQueue.main.async {
-            trustProbeInFlight = false
-            if !trusted { revokeAccessibilityAndExit() }
-        }
-    }
-}
 monitorLoop.run(
     parentIsAlive: {
-        probeTrustWhileSystemSettingsFrontmost()
+        probeTrustAsync(requireSystemSettingsFrontmost: true)
         return getppid() == parentPID && kill(parentPID, 0) == 0
     },
     cleanup: { teardownTap() },

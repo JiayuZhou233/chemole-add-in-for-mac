@@ -10,6 +10,7 @@ struct EditingSession: Codable {
     var powerPointSlideID: Int? = nil
     var pendingClaimTag: String? = nil
     var documentNeedsContext: Bool? = nil
+    var originalPDFWidthPt: Double? = nil
 }
 class NativeBridge {
     let root: URL, work: URL, home: URL
@@ -249,6 +250,7 @@ class NativeBridge {
         // read-only inspection never leaves Office Undo entries or marks the file dirty.
         var originalOLE: Data?
         var capturedSource: Data?
+        var capturedPDFWidthPt: Double? = nil
         var needsContext = false
         let document: String
         if rawOLE {
@@ -264,6 +266,7 @@ class NativeBridge {
                 throw UnsupportedChemDrawOLE()
             }
             capturedSource = source
+            capturedPDFWidthPt = automation.lastCapturedPDFWidthPt
             let existing = (try? automation.office("context-existing",host,[target])) ?? ""
             if existing.hasPrefix("cfm-document:") { document = existing }
             else { document = target; needsContext = true }
@@ -320,7 +323,7 @@ class NativeBridge {
         try decoded.source.write(to:path)
         try decoded.source.write(to:directory.appendingPathComponent("original."+ext))
         if let originalOLE { try originalOLE.write(to:directory.appendingPathComponent("original.ole")) }
-        session = EditingSession(host:host,document:document,id:decoded.id,path:path.path,originalTag:envelope,windowTitle:path.lastPathComponent,chemBundle:app.bundle,busy:false,chemApplication:app,pendingClaimTag:(rawOLE || rawPDF) ? tag : nil,documentNeedsContext:needsContext ? true : nil)
+        session = EditingSession(host:host,document:document,id:decoded.id,path:path.path,originalTag:envelope,windowTitle:path.lastPathComponent,chemBundle:app.bundle,busy:false,chemApplication:app,pendingClaimTag:(rawOLE || rawPDF) ? tag : nil,documentNeedsContext:needsContext ? true : nil,originalPDFWidthPt:capturedPDFWidthPt)
         if host == "powerpoint", selection.hasPrefix("ChemOffice OLE Selection:") || selection.hasPrefix("ChemOffice PDF Selection:") {
             let parts = selection.split(separator:":",maxSplits:4)
             if parts.count == 5 && parts[2] == "at" { session?.powerPointSlideID = Int(parts[1]) }
@@ -496,7 +499,7 @@ class NativeBridge {
             }
             session = current; try writeState()
             let oldCachedSVG = try? Data(contentsOf:work.appendingPathComponent("figures/\(current.id)/\(sha256(oldSource)).svg"))
-            let widthScale = proportionalWidthScale(oldSource:oldSource,newSource:writeSource,oldVector:oldCachedSVG,newVector:vector)
+            let widthScale = proportionalWidthScale(oldSource:oldSource,newSource:writeSource,oldVector:oldCachedSVG,newVector:vector,originalPDFWidthPt:current.originalPDFWidthPt)
             let carrier = try createCarrier(writeSource,id:current.id,vector:vector)
             try carrier.svg.write(to:directory.appendingPathComponent("figure-\(UUID().uuidString).svg"))
             let marker = try cacheFigure(carrier.svg)
@@ -507,7 +510,7 @@ class NativeBridge {
                 let preview = try officePreview(current.host,carrier.svg)
                 _ = try automation.office("update",current.host,[current.document,current.id,preview.path,marker,String(try svgAspect(carrier.svg)),String(widthScale)])
             }
-            current.originalTag = newTag; session = current; try writeState()
+            current.originalTag = newTag; current.originalPDFWidthPt = nil; session = current; try writeState()
             let evidence = try verify(current.document,current.host,current.id,writeSource,expected)
             try JSONSerialization.data(withJSONObject:evidence,options:[.prettyPrinted,.sortedKeys]).write(to:directory.appendingPathComponent("verification.json"))
             try writeSource.write(to:directory.appendingPathComponent("committed." + sourceExtension(writeSource)))

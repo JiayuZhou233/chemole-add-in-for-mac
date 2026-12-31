@@ -230,16 +230,41 @@ private func svgRendererTag(_ svg: Data) -> String {
     if text.contains("ChemOLEInDrawTight") { return "indraw-svg-tight" }
     return "indraw-svg"
 }
-func proportionalWidthScale(oldSource: Data, newSource: Data, oldVector: Data?, newVector: Data) -> Double {
-    var ratio: Double? = nil
-    // Tier 1: pixel-exact viewBox ratio when both SVGs came from the same renderer.
-    if let oldVector, svgRendererTag(oldVector) == svgRendererTag(newVector),
-       svgRendererTag(newVector) != "png-fallback",
-       let oldW = svgViewBoxWidth(oldVector), let newW = svgViewBoxWidth(newVector),
-       oldW > 0, newW > 0 {
-        ratio = newW / oldW
+func svgNaturalWidthPt(_ svg: Data) -> Double? {
+    guard let w = svgViewBoxWidth(svg), w.isFinite, w > 0 else { return nil }
+    switch svgRendererTag(svg) {
+    case "pdf-vector": return w
+    case "indraw-svg", "indraw-svg-tight": return w * 0.75
+    default: return nil
     }
-    // Tier 2: renderer-independent source coordinate ratio (handles legacy PDF, Windows OLE, or cross-editor edits).
+}
+func pdfMediaBoxWidthPt(_ pdf: Data) -> Double? {
+    guard pdf.starts(with: Data("%PDF-".utf8)),
+          let provider = CGDataProvider(data: pdf as CFData),
+          let doc = CGPDFDocument(provider),
+          let page = doc.page(at: 1) else { return nil }
+    let crop = page.getBoxRect(.cropBox)
+    let rect = (crop.width > 0 && crop.height > 0) ? crop : page.getBoxRect(.mediaBox)
+    let w = Double(rect.width)
+    return (w.isFinite && w > 0) ? w : nil
+}
+func proportionalWidthScale(oldSource: Data, newSource: Data, oldVector: Data?, newVector: Data, originalPDFWidthPt: Double? = nil) -> Double {
+    var ratio: Double? = nil
+    // Tier 1: exact physical-point ratio whenever both SVGs have known physical scale
+    // (works across pdf-vector, indraw-svg, indraw-svg-tight, and cross-editor edits).
+    if let oldVector,
+       let oldPt = svgNaturalWidthPt(oldVector), let newPt = svgNaturalWidthPt(newVector),
+       oldPt > 0, newPt > 0 {
+        ratio = newPt / oldPt
+    }
+    // Tier 1.5: legacy PDF edit (e.g. Mac ChemDraw/InDraw without-addon clipboard PDF).
+    // Comparing the new SVG's physical pt width against the original PDF MediaBox width
+    // strips excess watermark/margin padding without blowing up molecule size or bond width.
+    if ratio == nil, let oldPDFPt = originalPDFWidthPt, oldPDFPt.isFinite, oldPDFPt > 0,
+       let newPt = svgNaturalWidthPt(newVector), newPt > 0 {
+        ratio = newPt / oldPDFPt
+    }
+    // Tier 2: renderer-independent source coordinate ratio (Windows OLE fallback).
     if ratio == nil {
         let oldIsInt = isInDrawIntSource(oldSource), newIsInt = isInDrawIntSource(newSource)
         if oldIsInt && newIsInt {
@@ -540,6 +565,14 @@ func sanitizeInDrawSVG(_ data: Data) throws -> Data {
            dash.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             node.removeAttribute(forName: "stroke-dasharray")
         }
+        // InDraw's CDX/CDXML importer inflates standard 0.6pt ChemDraw bonds to
+        // stroke-width="1.022" (+28% thicker than InDraw's own 0.8px = 0.6pt bonds).
+        // Normalize that exact import artifact so old and newly drawn bonds match.
+        if let sw = node.attribute(forName: "stroke-width")?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let swVal = Double(sw), abs(swVal - 1.022) < 0.005 {
+            node.removeAttribute(forName: "stroke-width")
+            node.addAttribute(XMLNode.attribute(withName: "stroke-width", stringValue: "0.8") as! XMLNode)
+        }
         for colorAttr in ["stroke", "fill"] {
             if let value = node.attribute(forName: colorAttr)?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
                value == "#111" || value == "#111111" || value == "rgb(17,17,17)" || value == "rgb(17, 17, 17)" {
@@ -548,6 +581,7 @@ func sanitizeInDrawSVG(_ data: Data) throws -> Data {
             }
         }
     }
+    document.isStandalone = false
     let existingViewBox = attribute(root, "viewBox").replacingOccurrences(of: ",", with: " ")
         .split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
     var vbX = 0.0, vbY = 0.0, vbW = 0.0, vbH = 0.0

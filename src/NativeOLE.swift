@@ -469,7 +469,7 @@ enum ChemDrawOLE {
         guard source.starts(with:Data("VjCD0100".utf8)),
               let aspect = try? svgAspect(vector), aspect.isFinite, aspect > 0 else { return nil }
         let cdxNaturalW = chemDrawNaturalWidth(source)
-        let svgWidth = svgViewBoxWidth(vector)
+        let svgWidth = svgNaturalWidthPt(vector) ?? svgViewBoxWidth(vector)
         let widthPt: Double
         if let cdxW = cdxNaturalW, cdxW.isFinite, cdxW > 0 {
             if let svgW = svgWidth, svgW >= cdxW * 0.75, svgW <= cdxW * 1.35 {

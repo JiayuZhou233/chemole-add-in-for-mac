@@ -489,6 +489,8 @@ func selectedOfficeFigure(_ host: String) -> (tag:String,reference:String?)? {
         source = """
         tell application id "com.microsoft.Powerpoint"
             try
+                set viewType to pane view type of active pane of active window
+                if viewType is thumbnail view or viewType is outline view or viewType is slide sorter view or viewType is page view or viewType is print preview then return ""
                 set selectedShapes to shape range of selection of active window
                 if (count shapes of selectedShapes) is not 1 then return ""
                 set pic to shape 1 of selectedShapes
@@ -656,6 +658,60 @@ func capturePaste(_ item:(String,Data,Int),host:String,menuPID:pid_t? = nil,menu
     } else { emit(result) }
 }
 
+func isDoubleClickOnOfficeCanvas(at point: CGPoint, pid: pid_t, host: String) -> Bool {
+    let axApp = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(axApp, 0.05)
+
+    var activeWindow: AXUIElement?
+    if let raw = attribute(axApp, kAXFocusedWindowAttribute) ?? attribute(axApp, kAXMainWindowAttribute),
+       CFGetTypeID(raw) == AXUIElementGetTypeID() {
+        activeWindow = unsafeBitCast(raw, to: AXUIElement.self)
+    }
+    if let window = activeWindow, let winFrame = elementFrame(window) {
+        guard winFrame.contains(point) else { return false }
+        // Reject macOS title bar / top zoom-fill strip (44pt) and bottom status bar (22pt).
+        if point.y < winFrame.minY + 44 || point.y > winFrame.maxY - 22 { return false }
+    }
+
+    var hit: AXUIElement?
+    guard AXUIElementCopyElementAtPosition(axApp, Float(point.x), Float(point.y), &hit) == .success,
+          let hitElement = hit else { return false }
+
+    if let window = activeWindow,
+       let hitWinRaw = attribute(hitElement, kAXWindowAttribute),
+       CFGetTypeID(hitWinRaw) == AXUIElementGetTypeID() {
+        let hitWindow = unsafeBitCast(hitWinRaw, to: AXUIElement.self)
+        if !CFEqual(window, hitWindow) { return false }
+    }
+
+    var current: AXUIElement? = hitElement
+    for depth in 0..<14 {
+        guard let el = current else { break }
+        AXUIElementSetMessagingTimeout(el, 0.03)
+        let role = attribute(el, kAXRoleAttribute) as? String ?? ""
+        if isOfficeChromeDoubleClickRole(role, depth: depth, host: host) {
+            if ProcessInfo.processInfo.environment["CFM_DIAGNOSTICS"] == "1" {
+                emit(["event": "double_click_rejected", "host": host, "depth": depth, "role": role, "point": [point.x, point.y]])
+            }
+            return false
+        }
+        if let ident = attribute(el, kAXIdentifierAttribute) as? String, !ident.isEmpty, isOfficeChromeIdentifier(ident) {
+            if ProcessInfo.processInfo.environment["CFM_DIAGNOSTICS"] == "1" {
+                emit(["event": "double_click_rejected", "host": host, "depth": depth, "identifier": ident, "point": [point.x, point.y]])
+            }
+            return false
+        }
+        if role == kAXWindowRole as String { break }
+        if let parentRaw = attribute(el, kAXParentAttribute),
+           CFGetTypeID(parentRaw) == AXUIElementGetTypeID() {
+            current = unsafeBitCast(parentRaw, to: AXUIElement.self)
+        } else {
+            break
+        }
+    }
+    return true
+}
+
 let callback: CGEventTapCallBack = { _, type, event, _ in
     if tapTornDown || accessibilityRevoked { return Unmanaged.passUnretained(event) }
     if event.getIntegerValueField(.eventSourceUserData) == nativeOLEReplaySignature { return Unmanaged.passUnretained(event) }
@@ -735,7 +791,8 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     if type == .leftMouseDown && event.getIntegerValueField(.mouseEventClickState) == 2,
        OfficeHost(bundle:bundle) != nil {
         let host = OfficeHost(bundle:bundle)!.rawValue
-        if let selected = selectedOfficeFigure(host) {
+        if isDoubleClickOnOfficeCanvas(at: event.location, pid: front.processIdentifier, host: host),
+           let selected = selectedOfficeFigure(host) {
             var request: [String:Any] = ["event":"open","host":host,"tag":selected.tag]
             if let reference = selected.reference { request["reference"] = reference }
             if selected.tag.hasPrefix("ChemOffice OLE Selection:") || selected.tag.hasPrefix("ChemOffice PDF Selection:") {

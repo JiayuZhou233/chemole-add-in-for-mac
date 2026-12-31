@@ -41,3 +41,39 @@ func passOfficeTransactionInput(_ current: [String:Any], bundle: String) -> Bool
     return current["busy"] as? Bool == true &&
         host.flatMap { OfficeHost(rawValue:$0)?.bundle } == bundle
 }
+
+// Reject double-clicks landing on Office window chrome (title bar, toolbar, ribbon,
+// tabs, scroll bars, menus, sidebars, thumbnails, notes/formula fields) so actions
+// such as double-clicking PowerPoint's title bar to zoom/fill the screen never open
+// the structure editor while a chemical structure happens to remain selected.
+func isOfficeChromeDoubleClickRole(_ role: String, depth: Int, host: String) -> Bool {
+    let directReject: Set<String> = [
+        "AXWindow", "AXTitleBar", "AXToolbar", "AXButton", "AXMenuButton", "AXPopUpButton",
+        "AXCheckBox", "AXRadioButton", "AXTab", "AXTabGroup", "AXScrollBar", "AXValueIndicator",
+        "AXSplitter", "AXSplitGroup", "AXMenuBar", "AXMenuBarItem", "AXMenu", "AXMenuItem",
+        "AXTextField", "AXSearchField", "AXComboBox", "AXSlider", "AXIncrementor", "AXColorWell",
+        "AXDisclosureTriangle", "AXStaticText", "AXLink", "AXRuler", "AXRulerMarker",
+        "AXSheet", "AXDrawer", "AXPopover", "AXOutline", "AXList",
+    ]
+    let ancestorReject: Set<String> = [
+        "AXTitleBar", "AXToolbar", "AXTabGroup", "AXMenuBar", "AXMenu", "AXScrollBar",
+        "AXSheet", "AXDrawer", "AXPopover", "AXRuler",
+    ]
+    if depth == 0 {
+        if directReject.contains(role) { return true }
+        if host == "powerpoint" && ["AXTextArea", "AXRow", "AXColumn", "AXTable", "AXCell"].contains(role) { return true }
+        if host == "excel" && ["AXTextArea", "AXCell"].contains(role) { return true }
+        return false
+    }
+    if ancestorReject.contains(role) { return true }
+    // PowerPoint's slide thumbnail / outline sidebar lives inside AXOutline / AXList / AXTable.
+    // Word inline structures can legitimately live inside Word table cells, so do not reject AXTable in Word.
+    if host == "powerpoint" && ["AXOutline", "AXList", "AXTable"].contains(role) { return true }
+    return false
+}
+
+func isOfficeChromeIdentifier(_ identifier: String) -> Bool {
+    let lower = identifier.lowercased()
+    return ["ribbon", "titlebar", "toolbar", "statusbar", "taskpane", "inspector", "thumbnail"]
+        .contains { lower.contains($0) }
+}

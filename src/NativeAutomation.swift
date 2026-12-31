@@ -44,6 +44,7 @@ protocol ChemistryAutomation: AnyObject {
     func captureOLE(_ document:String,target:String,host:String) throws -> Data
     func captureEditableOLE(_ document:String,target:String,host:String) throws -> Data?
     func captureEditablePDF(_ document:String,target:String,host:String) throws -> Data?
+    var lastCapturedPDFWidthPt: Double? { get }
     func convertCDXMLToCDX(_ source:URL) -> Data?
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws
@@ -87,6 +88,7 @@ extension ChemistryAutomation {
         try office("ole-kind",host,[document,target]) == "ole" ? captureOLE(document,target:target,host:host) : nil
     }
     func captureEditablePDF(_ document:String,target:String,host:String) throws -> Data? { nil }
+    var lastCapturedPDFWidthPt: Double? { nil }
     func convertCDXMLToCDX(_ source:URL) -> Data? { nil }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector) }
     func transferOLE(_ action:String,arguments:[String],object:Data,vector:Data,host:String,restoreFocus:Bool) throws { try transferOLE(action,arguments:arguments,object:object,vector:vector,host:host,restoreFocus:restoreFocus,widthScale:1.0) }
@@ -111,6 +113,7 @@ class NativeAutomation: ChemistryAutomation {
     private var documentHints = [String:String]()
     private var scriptWorker: NativeAppleScriptWorker?
     private var snapshotPreview: (vector:Data,png:Data)?
+    var lastCapturedPDFWidthPt: Double? = nil
     func transportPreview(_ vector:Data) throws -> Data {
         if let preview = snapshotPreview, preview.vector == vector { return preview.png }
         return try renderPNG(vector)
@@ -330,6 +333,7 @@ class NativeAutomation: ChemistryAutomation {
         }
     }
     func captureEditablePDF(_ document:String,target:String,host:String) throws -> Data? {
+        lastCapturedPDFWidthPt = nil
         guard ["powerpoint","word"].contains(host) else { return nil }
         return try withClipboard {
             let board = NSPasteboard.general
@@ -339,6 +343,7 @@ class NativeAutomation: ChemistryAutomation {
             for pdfType in ["com.adobe.pdf","public.pdf","Apple PDF pasteboard type"] {
                 if let pdf = board.data(forType:NSPasteboard.PasteboardType(pdfType)),
                    let extracted = extractEmbeddedChemistryFromPDF(pdf) {
+                    lastCapturedPDFWidthPt = pdfMediaBoxWidthPt(pdf)
                     return extracted
                 }
             }
@@ -790,7 +795,7 @@ class NativeAutomation: ChemistryAutomation {
         let vector = image.deletingPathExtension().appendingPathExtension("svg")
         let app = try application()
         if app.kind == .indraw {
-            if source.pathExtension.lowercased() == "cdx",
+            if ["cdx", "cdxml"].contains(source.pathExtension.lowercased()),
                let chemDraw = ChemDrawApplication.installed(kind:.chemdraw).first,
                windowlessPDFSDK(chemDraw) != nil || (try? windowlessPDFRenderer(chemDraw)) != nil {
                 do { try exportVector(source,vector,application:chemDraw) }

@@ -836,8 +836,9 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     let candidateWindow: AXUIElement?
     if matchesSessionApplication(front, current) {
         candidateWindow = managedWindow(front, title, isInDraw: isInDrawSession)
-    } else if bundle == "com.apple.appkit.xpc.ThemeWidgetControlViewService" && type == .leftMouseDown {
-        // Newer macOS versions host traffic-light controls in a separate AppKit process.
+    } else if type == .leftMouseDown {
+        // Under cgSessionEventTap (and macOS ThemeWidgetControlViewService traffic lights),
+        // also catch direct clicks on an inactive ChemDraw/InDraw window's red close button.
         candidateWindow = serviceCloseWindow(event.location, title, isInDraw: isInDrawSession)
     } else {
         candidateWindow = nil
@@ -873,7 +874,11 @@ guard AXIsProcessTrusted() else {
     exit(2)
 }
 let mask = (1 << CGEventType.leftMouseDown.rawValue) | (1 << CGEventType.leftMouseUp.rawValue) | (1 << CGEventType.rightMouseDown.rawValue) | (1 << CGEventType.keyDown.rawValue)
-tap = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+// Use cgSessionEventTap (tapPoint=1, before WindowServer splits/annotates events
+// between Dock window-fill gestures and AppKit windows). An active default tap on
+// cgAnnotatedSessionEventTap breaks macOS 15 title-bar double-click Fill on Office
+// windows (causing immediate expand-then-snap-back).
+tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                         eventsOfInterest: CGEventMask(mask), callback: callback, userInfo: nil)
 guard let tap else {
     emit(["event": "fatal", "message": L("native.006")])

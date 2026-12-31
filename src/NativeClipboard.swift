@@ -44,19 +44,38 @@ private func copiedChemicalFile(on board: NSPasteboard, generation: Int) -> (ext
     return store(("cdxml", url, data))
 }
 
+private let clipboardCacheLock = NSLock()
+private var clipboardCache: (board: ObjectIdentifier, generation: Int, result: (String, Data, Int)?)?
+
 func chemicalClipboard(_ board: NSPasteboard = .general) -> (String, Data, Int)? {
     let generation = board.changeCount
-    for name in ["com.revvity.chemdraw.cdx-clipboard", "com.perkinelmer.chemdraw.cdx-clipboard", "com.cambridgesoft.chemdraw.cdx-clipboard", "CorePasteboardFlavorType 0x43444946"] {
-        if let data = board.data(forType: NSPasteboard.PasteboardType(name)), data.count <= 8 * 1024 * 1024,
-           data.starts(with: Data("VjCD0100".utf8)), board.changeCount == generation { return ("cdx", data, generation) }
+    let boardID = ObjectIdentifier(board)
+    clipboardCacheLock.lock()
+    if let cached = clipboardCache, cached.board == boardID, cached.generation == generation {
+        clipboardCacheLock.unlock()
+        return cached.result
     }
-    for name in ["com.integle.indraw.int", "application/vnd.integle.indraw.int"] {
+    clipboardCacheLock.unlock()
+
+    func store(_ value: (String, Data, Int)?) -> (String, Data, Int)? {
+        clipboardCacheLock.lock()
+        clipboardCache = (boardID, generation, value)
+        clipboardCacheLock.unlock()
+        return value
+    }
+
+    let available = Set((board.types ?? []).map(\.rawValue))
+    for name in ["com.revvity.chemdraw.cdx-clipboard", "com.perkinelmer.chemdraw.cdx-clipboard", "com.cambridgesoft.chemdraw.cdx-clipboard", "CorePasteboardFlavorType 0x43444946"] where available.contains(name) {
+        if let data = board.data(forType: NSPasteboard.PasteboardType(name)), data.count <= 8 * 1024 * 1024,
+           data.starts(with: Data("VjCD0100".utf8)), board.changeCount == generation { return store(("cdx", data, generation)) }
+    }
+    for name in ["com.integle.indraw.int", "application/vnd.integle.indraw.int"] where available.contains(name) {
         if let data = board.data(forType: NSPasteboard.PasteboardType(name)), !data.isEmpty, data.count <= 8 * 1024 * 1024,
            let text = String(data: data, encoding: .utf8),
            (text.contains("INDRAW_INT_COMPRESSED") || text.contains("\"acs\"") || text.contains("InDrawENDTAG")),
-           board.changeCount == generation { return ("int", data, generation) }
+           board.changeCount == generation { return store(("int", data, generation)) }
     }
-    for name in ["com.microsoft.image-svg-xml", "public.svg-image"] {
+    for name in ["com.microsoft.image-svg-xml", "public.svg-image"] where available.contains(name) {
         guard let data = board.data(forType: NSPasteboard.PasteboardType(name)), data.count <= 48 * 1024 * 1024,
               let svg = String(data: data, encoding: .utf8),
               let regex = try? NSRegularExpression(pattern: #"(?:xlink:)?href\s*=\s*["']data:image/png;base64,([^"']+)"#) else { continue }
@@ -65,13 +84,14 @@ func chemicalClipboard(_ board: NSPasteboard = .general) -> (String, Data, Int)?
                   let png = Data(base64Encoded: String(svg[range])),
                   png.range(of: Data("ChemOffice.Source\0".utf8)) != nil else { continue }
             guard board.changeCount == generation else { return nil }
-            return ("svg", data, generation)
+            return store(("svg", data, generation))
         }
     }
-    if let file = copiedChemicalFile(on: board, generation: generation), board.changeCount == generation {
-        return (file.ext == "cdx" ? "cdx-file" : "cdxml-file", file.data, generation)
+    if (available.contains(NSPasteboard.PasteboardType.fileURL.rawValue) || available.contains("NSFilenamesPboardType")),
+       let file = copiedChemicalFile(on: board, generation: generation), board.changeCount == generation {
+        return store((file.ext == "cdx" ? "cdx-file" : "cdxml-file", file.data, generation))
     }
-    return nil
+    return store(nil)
 }
 
 func captureChemicalClipboard(_ directory: URL, _ item: (String, Data, Int), board: NSPasteboard = .general) throws {

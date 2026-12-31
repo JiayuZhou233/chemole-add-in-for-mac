@@ -658,31 +658,42 @@ func capturePaste(_ item:(String,Data,Int),host:String,menuPID:pid_t? = nil,menu
     } else { emit(result) }
 }
 
+// Query the frontmost window under `point` directly from WindowServer (~0.2ms)
+// without sending any synchronous AXUIElement IPC to the Office app's main thread.
+// Sending AX IPC inside a CGEventTap during a title-bar double-click interferes
+// with macOS Sequoia's window fill/zoom gesture (causing zoom-then-snap-back).
+func officeFrontWindowBounds(pid: pid_t, containing point: CGPoint) -> CGRect? {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
+        return nil
+    }
+    for info in list {
+        guard (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+              ((info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0) > 0,
+              let dict = info[kCGWindowBounds as String] as? NSDictionary,
+              let rect = CGRect(dictionaryRepresentation: dict),
+              rect.width > 50, rect.height > 50,
+              rect.contains(point) else { continue }
+        guard (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid else { return nil }
+        return rect
+    }
+    return nil
+}
+
 func isDoubleClickOnOfficeCanvas(at point: CGPoint, pid: pid_t, host: String) -> Bool {
+    // Fast zero-IPC path: reject menu bar, non-window hits, macOS title bar / top
+    // zoom-fill strip (56pt), and bottom status bar (24pt) without touching AX.
+    if let winFrame = officeFrontWindowBounds(pid: pid, containing: point) {
+        if point.y < winFrame.minY + 56 || point.y > winFrame.maxY - 24 { return false }
+    } else {
+        return false
+    }
+
     let axApp = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(axApp, 0.05)
-
-    var activeWindow: AXUIElement?
-    if let raw = attribute(axApp, kAXFocusedWindowAttribute) ?? attribute(axApp, kAXMainWindowAttribute),
-       CFGetTypeID(raw) == AXUIElementGetTypeID() {
-        activeWindow = unsafeBitCast(raw, to: AXUIElement.self)
-    }
-    if let window = activeWindow, let winFrame = elementFrame(window) {
-        guard winFrame.contains(point) else { return false }
-        // Reject macOS title bar / top zoom-fill strip (44pt) and bottom status bar (22pt).
-        if point.y < winFrame.minY + 44 || point.y > winFrame.maxY - 22 { return false }
-    }
 
     var hit: AXUIElement?
     guard AXUIElementCopyElementAtPosition(axApp, Float(point.x), Float(point.y), &hit) == .success,
           let hitElement = hit else { return false }
-
-    if let window = activeWindow,
-       let hitWinRaw = attribute(hitElement, kAXWindowAttribute),
-       CFGetTypeID(hitWinRaw) == AXUIElementGetTypeID() {
-        let hitWindow = unsafeBitCast(hitWinRaw, to: AXUIElement.self)
-        if !CFEqual(window, hitWindow) { return false }
-    }
 
     var current: AXUIElement? = hitElement
     for depth in 0..<14 {

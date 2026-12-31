@@ -234,6 +234,8 @@ private final class PDFVectorWriter {
     var fonts = [String:PDFVectorFont]()
     var formDepth = 0
     var paintedBounds = CGRect.null
+    var pageBounds = CGRect.null
+    var normalizeInDrawInk = false
     deinit { CGPDFOperatorTableRelease(table) }
     let table = CGPDFOperatorTableCreate()!
     func numbers(_ scanner:CGPDFScannerRef,_ count:Int) throws -> [CGFloat] {
@@ -288,8 +290,25 @@ private final class PDFVectorWriter {
     func paint(fill:Bool,stroke:Bool,evenOdd:Bool = false) {
         if fill || stroke {
             include(path,transform:state.transform,fill:fill,stroke:stroke,width:state.width)
-            let cap = ["butt","round","square"][min(max(state.cap,0),2)], join = ["miter","round","bevel"][min(max(state.join,0),2)]
-            append("<path d=\"\(pdfPath(path))\" transform=\"\(pdfMatrix(state.transform))\" fill=\"\(fill ? state.fill : "none")\" fill-opacity=\"\(state.fillAlpha)\" fill-rule=\"\(evenOdd ? "evenodd" : "nonzero")\" stroke=\"\(stroke ? state.stroke : "none")\" stroke-opacity=\"\(state.strokeAlpha)\" stroke-width=\"\(state.width)\" stroke-linecap=\"\(cap)\" stroke-linejoin=\"\(join)\" stroke-miterlimit=\"\(state.miter)\" stroke-dasharray=\"\(state.dash.isEmpty ? "none" : state.dash)\" stroke-dashoffset=\"\(state.dashOffset)\"/>")
+            // Skip ChemDraw SDK's initial opaque white full-page backdrop so the
+            // resulting SVG has a transparent background matching native Office pastes.
+            var skipBackdrop = false
+            if body.isEmpty && fill && !stroke && !visible(state.fill,state.fillAlpha),
+               !pageBounds.isNull, pageBounds.width > 0, pageBounds.height > 0 {
+                var transform = state.transform
+                if let transformed = path.copy(using:&transform) {
+                    let covered = transformed.boundingBoxOfPath.intersection(pageBounds)
+                    if !covered.isNull,
+                       covered.width >= pageBounds.width * 0.95,
+                       covered.height >= pageBounds.height * 0.95 {
+                        skipBackdrop = true
+                    }
+                }
+            }
+            if !skipBackdrop {
+                let cap = ["butt","round","square"][min(max(state.cap,0),2)], join = ["miter","round","bevel"][min(max(state.join,0),2)]
+                append("<path d=\"\(pdfPath(path))\" transform=\"\(pdfMatrix(state.transform))\" fill=\"\(fill ? state.fill : "none")\" fill-opacity=\"\(state.fillAlpha)\" fill-rule=\"\(evenOdd ? "evenodd" : "nonzero")\" stroke=\"\(stroke ? state.stroke : "none")\" stroke-opacity=\"\(state.strokeAlpha)\" stroke-width=\"\(state.width)\" stroke-linecap=\"\(cap)\" stroke-linejoin=\"\(join)\" stroke-miterlimit=\"\(state.miter)\" stroke-dasharray=\"\(state.dash.isEmpty ? "none" : state.dash)\" stroke-dashoffset=\"\(state.dashOffset)\"/>")
+            }
         }
         if let rule = pendingClip {
             let id = "pdfclip\(nextClip)"; nextClip += 1
@@ -324,7 +343,16 @@ private final class PDFVectorWriter {
             rgb = Array(color.prefix(3))
         default: throw PDFVectorError(operation:"color space")
         } }
-        return "rgb(\(rgb.map { String(min(max($0,0),1)*100)+"%" }.joined(separator:",")))"
+        var finalRGB = rgb
+        // InDraw exports default chemical bonds and labels in #111111 (~6.67% DeviceRGB,
+        // or ~8.34% after GenericRGB->sRGB conversion). Upgrade that exact achromatic ink
+        // to crisp pure black to match ChemDraw and edited SVGs.
+        if normalizeInDrawInk && finalRGB.count == 3,
+           let lo = finalRGB.min(), let hi = finalRGB.max(),
+           hi - lo < 0.005, lo >= 0.05, hi <= 0.095 {
+            finalRGB = [0, 0, 0]
+        }
+        return "rgb(\(finalRGB.map { String(min(max($0,0),1)*100)+"%" }.joined(separator:",")))"
     }
     func colorComponents(_ space:String) throws -> Int {
         switch space { case "DeviceRGB": return 3; case "DeviceGray": return 1; case "DeviceCMYK": return 4; default: break }
@@ -589,9 +617,11 @@ private final class PDFVectorWriter {
         CGPDFOperatorTableSetCallback(table,"'",{ PDFVectorWriter.execute("'",$0,$1) })
         CGPDFOperatorTableSetCallback(table,"\"",{ PDFVectorWriter.execute("\"",$0,$1) })
     }
-    func convert(_ page:CGPDFPage,cropToContent:Bool) throws -> PDFVectorPreview {
+    func convert(_ page:CGPDFPage,cropToContent:Bool,normalizeInDrawInk:Bool = false) throws -> PDFVectorPreview {
         let pageBounds = page.getBoxRect(.mediaBox).intersection(page.getBoxRect(.cropBox))
         guard !pageBounds.isNull, pageBounds.width > 0, pageBounds.height > 0, page.rotationAngle == 0 else { throw PDFVectorError(operation:"page bounds") }
+        self.pageBounds = pageBounds
+        self.normalizeInDrawInk = normalizeInDrawInk
         state.clipBounds = pageBounds
         let content = CGPDFContentStreamCreateWithPage(page)
         stream = content; defer { CGPDFContentStreamRelease(content); stream = nil }
@@ -615,7 +645,7 @@ private final class PDFVectorWriter {
         return PDFVectorPreview(svg:svg,bounds:bounds)
     }
 }
-func pdfVectorPreview(_ data:Data,cropToContent:Bool = true,columns:Int = 1,pageMargins:NSEdgeInsets = .init(),fullPaperPages:Bool = false) throws -> PDFVectorPreview {
+func pdfVectorPreview(_ data:Data,cropToContent:Bool = true,columns:Int = 1,pageMargins:NSEdgeInsets = .init(),fullPaperPages:Bool = false,normalizeInDrawInk:Bool = false) throws -> PDFVectorPreview {
     guard data.starts(with:Data("%PDF-".utf8)), data.count <= 48 * 1024 * 1024, let provider = CGDataProvider(data:data as CFData), let pdf = CGPDFDocument(provider), (1...1024).contains(pdf.numberOfPages), let page = pdf.page(at:1) else { throw PDFVectorError(operation:"PDF page") }
     if pdf.numberOfPages > 1 {
         // Cropped vendor preview pages have lost their paper-grid offsets.
@@ -653,10 +683,10 @@ func pdfVectorPreview(_ data:Data,cropToContent:Bool = true,columns:Int = 1,page
             context.clip(to:box); context.drawPDFPage(tile); context.restoreGState()
         }
         context.endPDFPage(); context.closePDF()
-        return try pdfVectorPreview(joined as Data,cropToContent:cropToContent)
+        return try pdfVectorPreview(joined as Data,cropToContent:cropToContent,normalizeInDrawInk:normalizeInDrawInk)
     }
-    return try PDFVectorWriter().convert(page,cropToContent:cropToContent)
+    return try PDFVectorWriter().convert(page,cropToContent:cropToContent,normalizeInDrawInk:normalizeInDrawInk)
 }
-func pdfVectorSVG(_ data:Data,cropToContent:Bool = true,columns:Int = 1,pageMargins:NSEdgeInsets = .init(),fullPaperPages:Bool = false) throws -> Data {
-    try pdfVectorPreview(data,cropToContent:cropToContent,columns:columns,pageMargins:pageMargins,fullPaperPages:fullPaperPages).svg
+func pdfVectorSVG(_ data:Data,cropToContent:Bool = true,columns:Int = 1,pageMargins:NSEdgeInsets = .init(),fullPaperPages:Bool = false,normalizeInDrawInk:Bool = false) throws -> Data {
+    try pdfVectorPreview(data,cropToContent:cropToContent,columns:columns,pageMargins:pageMargins,fullPaperPages:fullPaperPages,normalizeInDrawInk:normalizeInDrawInk).svg
 }

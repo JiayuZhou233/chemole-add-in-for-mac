@@ -153,7 +153,20 @@ func testPagedPDF(_ count:Int,_ draw:(CGContext,Int)->Void) -> Data {
         print("PASS Unclassified preview pages and negative usable paper dimensions fail before insertion")
         rejected = false; do { _ = try pdfVectorSVG(testPagedPDF(1025) { _,_ in }) } catch { rejected = true }
         try require(rejected,"Unbounded page count was accepted")
-        count += 7
+        let backdropPDF = testPDF { c in
+            c.setFillColor(CGColor(red:1,green:0.99999994,blue:1,alpha:1)); c.fill(CGRect(x:0,y:0,width:200,height:100))
+            c.setStrokeColor(CGColor(red:17.0/255.0,green:17.0/255.0,blue:17.0/255.0,alpha:1))
+            c.setLineWidth(2); c.move(to:CGPoint(x:40,y:50)); c.addLine(to:CGPoint(x:160,y:50)); c.strokePath()
+        }
+        let cleanBackdropSVG = try pdfVectorSVG(backdropPDF,normalizeInDrawInk:true)
+        let cleanBackdropText = String(decoding:cleanBackdropSVG,as:UTF8.self)
+        try require(!cleanBackdropText.contains("99.999994%"),"Full-page white backdrop path was not stripped")
+        try require(cleanBackdropText.contains("stroke=\"rgb(0.0%,0.0%,0.0%)\""),"InDraw #111111 stroke was not upgraded to pure black")
+        let backdropPNG = try renderPNG(cleanBackdropSVG,width:256)
+        guard let backdropRep = NSBitmapImageRep(data:backdropPNG), let backdropRGBA = backdropRep.bitmapData else { throw ChemOfficeError("Invalid PNG") }
+        try require(backdropRGBA[3] == 0,"PDF-converted preview PNG was not transparent")
+        print("PASS White PDF page backdrops stay transparent and InDraw #111111 ink normalizes to pure black")
+        count += 8
         print("Passed \(count+2) native PDF vector conversion checks")
     }
 }

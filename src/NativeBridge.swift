@@ -180,7 +180,7 @@ class NativeBridge {
             let pngPath = snapshot.appendingPathComponent("preview.png")
             if FileManager.default.fileExists(atPath:pdfPath.path),
                let pdfData = try? Data(contentsOf:pdfPath),
-               let converted = try? pdfVectorSVG(pdfData) {
+               let converted = try? pdfVectorSVG(pdfData, normalizeInDrawInk: true) {
                 vector = converted
             } else if FileManager.default.fileExists(atPath:pngPath.path) {
                 vector = try pngFallbackVectorSVG(Data(contentsOf:pngPath))
@@ -429,7 +429,9 @@ class NativeBridge {
             if semanticUnchanged && current.syncedSourceRevision != rawRevision {
                 current.syncedSourceRevision = rawRevision
             }
-            let source = current.chemApplication?.kind == .indraw ? normalizeCDXHeader(rawSource) : rawSource
+            let source = current.chemApplication?.kind == .indraw
+                ? sanitizeInDrawSavedSource(rawSource, original: try? decodeSource(current.originalTag).source)
+                : rawSource
             if automation.supportsNativeOLE(in:current.host), !automation.supportsNativeOLEWrite,
                try automation.office("ole-kind",current.host,[current.document,current.id]) == "ole",
                !semanticUnchanged {

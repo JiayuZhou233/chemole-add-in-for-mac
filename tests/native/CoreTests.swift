@@ -196,6 +196,73 @@ import Cocoa
             try require(process.terminationStatus == 0,"Could not create stretched fixture")
             try rejects { _ = try verifySavedFigure(archive.path,host:"powerpoint",id:id,source:cdx,expected:vector) }
         }
+        try check("Carrier SVGs and preview PNGs preserve transparent backgrounds without standalone=yes") {
+            let transparentSVG = Data("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"200\" height=\"100\" viewBox=\"0 0 200 100\"><path d=\"M20 50L180 50\" stroke=\"#000000\" stroke-width=\"4\" fill=\"none\"/></svg>".utf8)
+            let transparentCarrier = try createCarrier(source,id:id,vector:transparentSVG)
+            let carrierText = String(decoding:transparentCarrier.svg,as:UTF8.self)
+            try require(!carrierText.contains("standalone=\"yes\""),"Carrier SVG emitted standalone=yes")
+            try require(carrierText.contains("fill-opacity=\"0\""),"ChemOfficeCanvas was not transparent")
+            let png = try renderPNG(transparentCarrier.svg,width:256)
+            guard let rep = NSBitmapImageRep(data:png), let rgba = rep.bitmapData else { throw ChemOfficeError("Invalid PNG") }
+            try require(rgba[3] == 0,"Preview PNG corner pixel was not transparent")
+            let opaque = try renderImage(png,width:256)
+            guard let opaqueRGBA = opaque.bitmapData else { throw ChemOfficeError("Invalid opaque render") }
+            try require(opaqueRGBA[0] == 255 && opaqueRGBA[1] == 255 && opaqueRGBA[2] == 255 && opaqueRGBA[3] == 255,"Opaque white composite failed")
+            _ = try previewAgreement(transparentCarrier.svg,png)
+        }
+        try check("InDraw CDXML and CDX sanitization strips bogus bond overrides and restores document font") {
+            let origCDXML = Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <CDXML LabelFont="148" LabelSize="10" CaptionFont="148" CaptionSize="10" LineWidth="0.60" BondLength="14.40" BoldWidth="2" BondSpacing="18" HashSpacing="2.50"><fonttable><font id="148" name="Arial"/></fonttable><page><fragment><b id="1" B="2" E="3"/></fragment></page></CDXML>
+            """.utf8)
+            let inDrawSavedCDXML = Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <CDXML CreationProgram="InDraw8.3.2+1+1" LineWidth="0.6" BondLength="14.4" BoldWidth="2" BondSpacing="18" HashSpacing="2.5"><page><fragment><b id="16" B="1" E="2" LineWidth="0.7665" BondLength="21" BoldWidth="2.8" HashSpacing="1.89" BondSpacing="12" Order="2"/><b id="32" B="2" E="3" LineWidth="1.5"/></fragment></page><fonttable><font id="4" name="Times New Roman"/></fonttable></CDXML>
+            """.utf8)
+            let cleanedXML = sanitizeInDrawSavedSource(inDrawSavedCDXML,original:origCDXML)
+            let cleanedText = String(decoding:cleanedXML,as:UTF8.self)
+            try require(!cleanedText.contains("LineWidth=\"0.7665\""),"Failed to strip InDraw bond LineWidth artifact")
+            try require(!cleanedText.contains("BondSpacing=\"12\""),"Failed to strip InDraw bond BondSpacing artifact")
+            try require(cleanedText.contains("LineWidth=\"1.5\""),"Stripped legitimate custom bond LineWidth")
+            try require(cleanedText.contains("name=\"Arial\"") && cleanedText.contains("LabelFont=\"4\"") && cleanedText.contains("LabelSize=\"10\""),"Failed to restore ChemDraw font defaults")
+
+            func prop(_ tag:UInt16,_ payload:Data) -> Data {
+                var d = Data([UInt8(tag & 0xff),UInt8(tag >> 8),UInt8(payload.count & 0xff),UInt8(payload.count >> 8)])
+                d.append(payload); return d
+            }
+            func fixed(_ v:Double) -> Data { var x = Int32((v * 65536.0).rounded()).littleEndian; return withUnsafeBytes(of:&x) { Data($0) } }
+            func int16(_ v:Int16) -> Data { var x = v.littleEndian; return withUnsafeBytes(of:&x) { Data($0) } }
+            func obj(_ tag:UInt16,_ id:UInt32) -> Data {
+                var d = Data([UInt8(tag & 0xff),UInt8(tag >> 8)])
+                var x = id.littleEndian; withUnsafeBytes(of:&x) { d.append(contentsOf:$0) }; return d
+            }
+            var rawCDX = Data("VjCD0100".utf8) + Data([0,0,0,0]) + Data(repeating:0,count:16) // InDraw 6 extra zeros
+            rawCDX += obj(0x8000,0) + prop(0x0807,fixed(0.6))
+            rawCDX += obj(0x8001,1) + obj(0x8003,2)
+            rawCDX += obj(0x8005,16) + prop(0x0807,fixed(0.7665)) + prop(0x0805,fixed(21.0)) + prop(0x0806,fixed(2.8)) + prop(0x0809,fixed(1.89)) + prop(0x0804,int16(120)) + Data([0,0])
+            rawCDX += obj(0x8005,32) + prop(0x0807,fixed(1.5)) + Data([0,0])
+            rawCDX += Data([0,0, 0,0, 0,0])
+            let cleanedCDX = sanitizeInDrawSavedSource(rawCDX)
+            try require(cleanedCDX[22] == 0x00 && cleanedCDX[23] == 0x80,"CDX header not normalized")
+            try require(cleanedCDX.range(of:prop(0x0807,fixed(0.7665))) == nil,"CDX bond LineWidth artifact remained")
+            try require(cleanedCDX.range(of:prop(0x0804,int16(120))) == nil,"CDX bond BondSpacing artifact remained")
+            try require(cleanedCDX.range(of:prop(0x0807,fixed(1.5))) != nil,"CDX custom bond LineWidth was stripped")
+        }
+        try check("InDraw SVG expands simple stroked bonds into filled contours while preserving dashed paths") {
+            let rawInDraw = Data("""
+            <svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">
+              <g><g><g transform="scale(1,1)"><g>
+                <path fill="none" stroke="#111" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" d=" M 20 40 L 40 28 M 24 42 L 40 32"/>
+                <path fill="none" stroke="#111" stroke-width="0.8" stroke-dasharray="2,2" d=" M 50 40 L 70 40"/>
+              </g></g></g></g>
+            </svg>
+            """.utf8)
+            let cleaned = try sanitizeInDrawSVG(rawInDraw)
+            let text = String(decoding:cleaned,as:UTF8.self)
+            try require(text.contains("fill=\"#000000\"") && text.contains("stroke=\"none\""),"Simple stroked bond was not expanded to a filled contour")
+            try require(text.contains("stroke-dasharray=\"2,2\""),"Dashed bond was unexpectedly modified")
+            try require(!text.contains("scale(1,1)"),"Redundant identity group wrapper was not unwrapped")
+        }
         print("Passed \(count) native core checks")
     }
 }

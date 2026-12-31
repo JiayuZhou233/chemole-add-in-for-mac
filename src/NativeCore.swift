@@ -130,6 +130,147 @@ func normalizeCDXHeader(_ source: Data) -> Data {
     }
     return normalized
 }
+private func isInDrawBondArtifact(lineWidth: Double?, bondLength: Double?, boldWidth: Double?, hashSpacing: Double?, bondSpacing: Double?) -> Bool {
+    guard let lw = lineWidth, lw >= 0.74, lw <= 0.79 else { return false }
+    if let bl = bondLength, bl >= 20.5, bl <= 21.5 { return true }
+    if let bw = boldWidth, bw >= 2.7, bw <= 2.9 { return true }
+    if let bs = bondSpacing, bs >= 11.5, bs <= 12.5 { return true }
+    if let hs = hashSpacing, hs >= 1.84, hs <= 1.94 { return true }
+    return false
+}
+private func stripInDrawCDXBondArtifacts(_ source: Data) -> Data {
+    guard source.starts(with: Data("VjCD0100".utf8)), source.count >= 30 else { return source }
+    var offset = 22
+    var objects = [Int]()
+    var currentBondProps = [(tag: Int, range: Range<Int>, value: Double)]()
+    var removeRanges = [Range<Int>]()
+    func flushBond() {
+        var lw: Double?, bl: Double?, bw: Double?, hs: Double?, bs: Double?
+        for prop in currentBondProps {
+            switch prop.tag {
+            case 0x0807: lw = prop.value
+            case 0x0805: bl = prop.value
+            case 0x0806: bw = prop.value
+            case 0x0809: hs = prop.value
+            case 0x0804: bs = prop.value
+            default: break
+            }
+        }
+        if isInDrawBondArtifact(lineWidth: lw, bondLength: bl, boldWidth: bw, hashSpacing: hs, bondSpacing: bs) {
+            for prop in currentBondProps {
+                let keepRemoval: Bool
+                switch prop.tag {
+                case 0x0807: keepRemoval = prop.value >= 0.74 && prop.value <= 0.79
+                case 0x0805: keepRemoval = prop.value >= 20.5 && prop.value <= 21.5
+                case 0x0806: keepRemoval = prop.value >= 2.7 && prop.value <= 2.9
+                case 0x0809: keepRemoval = prop.value >= 1.84 && prop.value <= 1.94
+                case 0x0804: keepRemoval = prop.value >= 11.5 && prop.value <= 12.5
+                default: keepRemoval = false
+                }
+                if keepRemoval { removeRanges.append(prop.range) }
+            }
+        }
+        currentBondProps.removeAll()
+    }
+    while offset + 2 <= source.count {
+        let start = offset
+        let tag = Int(source[offset]) | (Int(source[offset + 1]) << 8); offset += 2
+        if tag == 0 {
+            guard !objects.isEmpty else { return source }
+            let closed = objects.removeLast()
+            if closed == 0x8005 { flushBond() }
+            if objects.isEmpty { break }
+        } else if tag & 0x8000 != 0 {
+            guard offset + 4 <= source.count else { return source }
+            offset += 4
+            objects.append(tag)
+            if tag == 0x8005 { currentBondProps.removeAll() }
+        } else {
+            guard offset + 2 <= source.count else { return source }
+            var length = Int(source[offset]) | (Int(source[offset + 1]) << 8); offset += 2
+            if length == 0xffff {
+                guard offset + 4 <= source.count else { return source }
+                length = Int(source[offset]) | (Int(source[offset + 1]) << 8) | (Int(source[offset + 2]) << 16) | (Int(source[offset + 3]) << 24)
+                offset += 4
+            }
+            guard length >= 0 && offset + length <= source.count else { return source }
+            if objects.last == 0x8005 {
+                let end = offset + length
+                if [0x0805, 0x0806, 0x0807, 0x0809].contains(tag) && length == 4 {
+                    let bits = UInt32(source[offset]) | (UInt32(source[offset + 1]) << 8) | (UInt32(source[offset + 2]) << 16) | (UInt32(source[offset + 3]) << 24)
+                    let value = Double(Int32(bitPattern: bits)) / 65536.0
+                    currentBondProps.append((tag, start..<end, value))
+                } else if tag == 0x0804 && length == 2 {
+                    let bits = UInt16(source[offset]) | (UInt16(source[offset + 1]) << 8)
+                    let value = Double(Int16(bitPattern: bits)) / 10.0
+                    currentBondProps.append((tag, start..<end, value))
+                }
+            }
+            offset += length
+        }
+    }
+    guard objects.isEmpty, !removeRanges.isEmpty else { return source }
+    var cleaned = source
+    for range in removeRanges.sorted(by: { $0.lowerBound > $1.lowerBound }) {
+        cleaned.removeSubrange(range)
+    }
+    return (try? validateSource(cleaned)) != nil ? cleaned : source
+}
+private func sanitizeInDrawCDXML(_ source: Data, original: Data?) -> Data {
+    guard let doc = try? xml(source, preserveWhitespace: true),
+          let root = doc.rootElement(), root.name == "CDXML" else { return source }
+    var modified = false
+    if let bonds = try? nodes(doc, "//b") {
+        for bond in bonds {
+            let lw = Double(attribute(bond, "LineWidth"))
+            let bl = Double(attribute(bond, "BondLength"))
+            let bw = Double(attribute(bond, "BoldWidth"))
+            let hs = Double(attribute(bond, "HashSpacing"))
+            let bs = Double(attribute(bond, "BondSpacing"))
+            guard isInDrawBondArtifact(lineWidth: lw, bondLength: bl, boldWidth: bw, hashSpacing: hs, bondSpacing: bs) else { continue }
+            if let v = lw, v >= 0.74, v <= 0.79 { bond.removeAttribute(forName: "LineWidth"); modified = true }
+            if let v = bl, v >= 20.5, v <= 21.5 { bond.removeAttribute(forName: "BondLength"); modified = true }
+            if let v = bw, v >= 2.7, v <= 2.9 { bond.removeAttribute(forName: "BoldWidth"); modified = true }
+            if let v = hs, v >= 1.84, v <= 1.94 { bond.removeAttribute(forName: "HashSpacing"); modified = true }
+            if let v = bs, v >= 11.5, v <= 12.5 { bond.removeAttribute(forName: "BondSpacing"); modified = true }
+        }
+    }
+    // InDraw drops LabelFont/LabelSize and replaces the fonttable with a single
+    // Times New Roman entry when exporting CDXML. Restore the original document's
+    // font defaults so atom labels keep their ChemDraw typography.
+    if attribute(root, "LabelFont").isEmpty,
+       let original, let origSettings = try? ChemDrawSourceSettings(original),
+       let fonts = try? nodes(root, "./fonttable/font"), fonts.count == 1,
+       attribute(fonts[0], "name").lowercased() == "times new roman",
+       let origFont = origSettings.fonts["label font"], !origFont.isEmpty {
+        let fontID = attribute(fonts[0], "id").isEmpty ? "4" : attribute(fonts[0], "id")
+        fonts[0].removeAttribute(forName: "name")
+        fonts[0].addAttribute(XMLNode.attribute(withName: "name", stringValue: origFont) as! XMLNode)
+        root.addAttribute(XMLNode.attribute(withName: "LabelFont", stringValue: fontID) as! XMLNode)
+        if attribute(root, "CaptionFont").isEmpty {
+            root.addAttribute(XMLNode.attribute(withName: "CaptionFont", stringValue: fontID) as! XMLNode)
+        }
+        if attribute(root, "LabelSize").isEmpty, let sizeTwips = origSettings.numbers["label size"], sizeTwips > 0 {
+            let pt = Double(sizeTwips) / 20.0
+            let formatted = pt.rounded() == pt ? String(Int(pt)) : String(pt)
+            root.addAttribute(XMLNode.attribute(withName: "LabelSize", stringValue: formatted) as! XMLNode)
+            if attribute(root, "CaptionSize").isEmpty {
+                root.addAttribute(XMLNode.attribute(withName: "CaptionSize", stringValue: formatted) as! XMLNode)
+            }
+        }
+        modified = true
+    }
+    guard modified else { return source }
+    let cleaned = doc.xmlData
+    return (try? validateSource(cleaned)) != nil ? cleaned : source
+}
+func sanitizeInDrawSavedSource(_ source: Data, original: Data? = nil) -> Data {
+    if source.starts(with: Data("VjCD0100".utf8)) {
+        return stripInDrawCDXBondArtifacts(normalizeCDXHeader(source))
+    }
+    if isInDrawIntSource(source) { return source }
+    return sanitizeInDrawCDXML(source, original: original)
+}
 func chemDrawNaturalWidth(_ source: Data) -> Double? {
     if let bounds = (try? ChemDrawSourceSettings(source))?.drawingBounds,
        bounds.width.isFinite, bounds.width > 0 {
@@ -540,6 +681,212 @@ func extractEmbeddedChemistryFromPDF(_ pdf: Data) -> Data? {
     }
     return nil
 }
+private func parseSimpleSVGPath(_ d: String) -> CGPath? {
+    let chars = Array(d.unicodeScalars)
+    var i = 0
+    func skipSeparators() {
+        while i < chars.count {
+            let v = chars[i].value
+            if v == 0x20 || v == 0x09 || v == 0x0a || v == 0x0d || v == 0x2c { i += 1 } else { break }
+        }
+    }
+    func isCommand(_ s: UnicodeScalar) -> Bool {
+        let v = s.value
+        return (v >= 0x41 && v <= 0x5a) || (v >= 0x61 && v <= 0x7a)
+    }
+    func readNumber() -> Double? {
+        skipSeparators()
+        guard i < chars.count else { return nil }
+        let start = i
+        if chars[i] == "+" || chars[i] == "-" { i += 1 }
+        var hasDigits = false
+        while i < chars.count, chars[i].value >= 0x30, chars[i].value <= 0x39 { hasDigits = true; i += 1 }
+        if i < chars.count && chars[i] == "." {
+            i += 1
+            while i < chars.count, chars[i].value >= 0x30, chars[i].value <= 0x39 { hasDigits = true; i += 1 }
+        }
+        guard hasDigits else { i = start; return nil }
+        if i < chars.count && (chars[i] == "e" || chars[i] == "E") {
+            let expStart = i
+            i += 1
+            if i < chars.count && (chars[i] == "+" || chars[i] == "-") { i += 1 }
+            var expDigits = false
+            while i < chars.count, chars[i].value >= 0x30, chars[i].value <= 0x39 { expDigits = true; i += 1 }
+            if !expDigits { i = expStart }
+        }
+        let token = String(String.UnicodeScalarView(chars[start..<i]))
+        guard let value = Double(token), value.isFinite else { return nil }
+        return value
+    }
+
+    let path = CGMutablePath()
+    var current = CGPoint.zero
+    var subpathStart = CGPoint.zero
+    var hasMoved = false
+    var cmd: Character? = nil
+
+    skipSeparators()
+    while i < chars.count {
+        if isCommand(chars[i]) {
+            cmd = Character(chars[i])
+            i += 1
+        } else if cmd == nil {
+            return nil
+        }
+        guard let active = cmd else { return nil }
+        switch active {
+        case "M", "m":
+            guard let x = readNumber(), let y = readNumber() else { return nil }
+            let pt = active == "m" && hasMoved ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+            path.move(to: pt); current = pt; subpathStart = pt; hasMoved = true
+            cmd = active == "M" ? "L" : "l"
+        case "L", "l":
+            guard hasMoved, let x = readNumber(), let y = readNumber() else { return nil }
+            let pt = active == "l" ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+            path.addLine(to: pt); current = pt
+        case "H", "h":
+            guard hasMoved, let x = readNumber() else { return nil }
+            let pt = CGPoint(x: active == "h" ? current.x + x : x, y: current.y)
+            path.addLine(to: pt); current = pt
+        case "V", "v":
+            guard hasMoved, let y = readNumber() else { return nil }
+            let pt = CGPoint(x: current.x, y: active == "v" ? current.y + y : y)
+            path.addLine(to: pt); current = pt
+        case "Q", "q":
+            guard hasMoved, let cx = readNumber(), let cy = readNumber(), let x = readNumber(), let y = readNumber() else { return nil }
+            let c1 = active == "q" ? CGPoint(x: current.x + cx, y: current.y + cy) : CGPoint(x: cx, y: cy)
+            let pt = active == "q" ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+            path.addQuadCurve(to: pt, control: c1); current = pt
+        case "C", "c":
+            guard hasMoved,
+                  let c1x = readNumber(), let c1y = readNumber(),
+                  let c2x = readNumber(), let c2y = readNumber(),
+                  let x = readNumber(), let y = readNumber() else { return nil }
+            let c1 = active == "c" ? CGPoint(x: current.x + c1x, y: current.y + c1y) : CGPoint(x: c1x, y: c1y)
+            let c2 = active == "c" ? CGPoint(x: current.x + c2x, y: current.y + c2y) : CGPoint(x: c2x, y: c2y)
+            let pt = active == "c" ? CGPoint(x: current.x + x, y: current.y + y) : CGPoint(x: x, y: y)
+            path.addCurve(to: pt, control1: c1, control2: c2); current = pt
+        case "Z", "z":
+            guard hasMoved else { return nil }
+            path.closeSubpath(); current = subpathStart
+            cmd = nil
+        default:
+            return nil
+        }
+        skipSeparators()
+    }
+    return path.isEmpty ? nil : path
+}
+
+private func formatSVGCoord(_ v: CGFloat) -> String {
+    let rounded = (Double(v) * 10000.0).rounded() / 10000.0
+    if rounded == 0 { return "0" }
+    if rounded.rounded() == rounded && abs(rounded) < 1e9 { return String(Int64(rounded)) }
+    var s = String(format: "%.4f", rounded)
+    while s.last == "0" { s.removeLast() }
+    if s.last == "." { s.removeLast() }
+    return s
+}
+
+private func serializeSVGPath(_ path: CGPath) -> String {
+    var out = ""
+    path.applyWithBlock { element in
+        let e = element.pointee, p = e.points
+        func xy(_ idx: Int) -> String { "\(formatSVGCoord(p[idx].x)) \(formatSVGCoord(p[idx].y))" }
+        switch e.type {
+        case .moveToPoint: out += "M\(xy(0))"
+        case .addLineToPoint: out += "L\(xy(0))"
+        case .addQuadCurveToPoint: out += "Q\(xy(0)) \(xy(1))"
+        case .addCurveToPoint: out += "C\(xy(0)) \(xy(1)) \(xy(2))"
+        case .closeSubpath: out += "Z"
+        @unknown default: break
+        }
+    }
+    return out
+}
+
+private func expandInDrawStrokedPath(_ node: XMLElement) {
+    guard node.localName == "path" else { return }
+    let fillVal = attribute(node, "fill").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard fillVal == "none" else { return }
+    let strokeVal = attribute(node, "stroke").trimmingCharacters(in: .whitespacesAndNewlines)
+    let strokeLower = strokeVal.lowercased()
+    guard !strokeVal.isEmpty, strokeLower != "none", !strokeLower.contains("url(") else { return }
+    let dashVal = attribute(node, "stroke-dasharray").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard dashVal.isEmpty || dashVal == "none" else { return }
+    for blocked in ["marker-start", "marker-mid", "marker-end", "filter", "mask", "clip-path", "transform", "vector-effect", "style"] {
+        if !attribute(node, blocked).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+    }
+    let swText = attribute(node, "stroke-width").trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let sw = Double(swText), sw.isFinite, sw >= 0.05, sw <= 20.0 else { return }
+    let d = attribute(node, "d")
+    guard !d.isEmpty, let cgPath = parseSimpleSVGPath(d) else { return }
+
+    let cap: CGLineCap
+    switch attribute(node, "stroke-linecap").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "round": cap = .round
+    case "square": cap = .square
+    default: cap = .butt
+    }
+    let join: CGLineJoin
+    switch attribute(node, "stroke-linejoin").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+    case "round": join = .round
+    case "bevel": join = .bevel
+    default: join = .miter
+    }
+    let miter = Double(attribute(node, "stroke-miterlimit").trimmingCharacters(in: .whitespacesAndNewlines)) ?? 4.0
+    let stroked = cgPath.copy(strokingWithWidth: CGFloat(sw), lineCap: cap, lineJoin: join, miterLimit: CGFloat(max(1.0, miter)))
+    let finalPath: CGPath
+    if #available(macOS 13.0, *) {
+        finalPath = stroked.normalized(using: .winding)
+    } else {
+        finalPath = stroked
+    }
+    let serialized = serializeSVGPath(finalPath)
+    guard !serialized.isEmpty else { return }
+
+    node.removeAttribute(forName: "d")
+    node.addAttribute(XMLNode.attribute(withName: "d", stringValue: serialized) as! XMLNode)
+    node.removeAttribute(forName: "fill")
+    node.addAttribute(XMLNode.attribute(withName: "fill", stringValue: strokeVal) as! XMLNode)
+    node.removeAttribute(forName: "fill-rule")
+    node.addAttribute(XMLNode.attribute(withName: "fill-rule", stringValue: "nonzero") as! XMLNode)
+    if let strokeOpacity = node.attribute(forName: "stroke-opacity")?.stringValue, !strokeOpacity.isEmpty {
+        node.removeAttribute(forName: "fill-opacity")
+        node.addAttribute(XMLNode.attribute(withName: "fill-opacity", stringValue: strokeOpacity) as! XMLNode)
+    }
+    for attr in ["stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity"] {
+        node.removeAttribute(forName: attr)
+    }
+    node.addAttribute(XMLNode.attribute(withName: "stroke", stringValue: "none") as! XMLNode)
+}
+
+private func unwrapRedundantInDrawGroups(_ element: XMLElement) {
+    let children = (element.children ?? []).compactMap { $0 as? XMLElement }
+    for child in children { unwrapRedundantInDrawGroups(child) }
+    guard element.localName == "g",
+          attribute(element, "id") != "ChemOLEInDrawTight",
+          let parent = element.parent as? XMLElement else { return }
+    let attrs = element.attributes ?? []
+    let isIdentityGroup: Bool
+    if attrs.isEmpty {
+        isIdentityGroup = true
+    } else if attrs.count == 1, attrs[0].name == "transform" {
+        let compact = (attrs[0].stringValue ?? "").filter { !$0.isWhitespace }.lowercased()
+        isIdentityGroup = compact == "scale(1,1)" || compact == "scale(1)" || compact == "translate(0,0)" || compact == "translate(0)"
+    } else {
+        isIdentityGroup = false
+    }
+    guard isIdentityGroup else { return }
+    let idx = element.index
+    let grandChildren = element.children ?? []
+    for child in grandChildren { child.detach() }
+    element.detach()
+    for (offset, child) in grandChildren.enumerated() {
+        parent.insertChild(child, at: idx + offset)
+    }
+}
+
 func sanitizeInDrawSVG(_ data: Data) throws -> Data {
     let document = try xml(data)
     guard let root = document.rootElement(), root.localName == "svg" else { throw ChemOfficeError(L("native.184")) }
@@ -566,10 +913,10 @@ func sanitizeInDrawSVG(_ data: Data) throws -> Data {
             node.removeAttribute(forName: "stroke-dasharray")
         }
         // InDraw's CDX/CDXML importer inflates standard 0.6pt ChemDraw bonds to
-        // stroke-width="1.022" (+28% thicker than InDraw's own 0.8px = 0.6pt bonds).
+        // stroke-width="1.022" / "1.0267" (+28% thicker than InDraw's own 0.8px = 0.6pt bonds).
         // Normalize that exact import artifact so old and newly drawn bonds match.
         if let sw = node.attribute(forName: "stroke-width")?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-           let swVal = Double(sw), abs(swVal - 1.022) < 0.005 {
+           let swVal = Double(sw), swVal >= 1.01, swVal <= 1.04 {
             node.removeAttribute(forName: "stroke-width")
             node.addAttribute(XMLNode.attribute(withName: "stroke-width", stringValue: "0.8") as! XMLNode)
         }
@@ -580,7 +927,11 @@ func sanitizeInDrawSVG(_ data: Data) throws -> Data {
                 node.addAttribute(XMLNode.attribute(withName: colorAttr, stringValue: "#000000") as! XMLNode)
             }
         }
+        // Expand simple stroked bond paths into closed filled contours (matching ChemDraw's
+        // filled-polygon SVG style) so Office's SVG rasterizer renders angled bonds cleanly.
+        expandInDrawStrokedPath(node)
     }
+    unwrapRedundantInDrawGroups(root)
     document.isStandalone = false
     let existingViewBox = attribute(root, "viewBox").replacingOccurrences(of: ",", with: " ")
         .split(whereSeparator: \.isWhitespace).compactMap { Double($0) }
@@ -988,6 +1339,7 @@ func validateSVG(_ document: XMLDocument) throws {
 }
 func createCarrier(_ source: Data, id: String, vector: Data) throws -> (tag: String, svg: Data) {
     let document = try xml(vector); try validateSVG(document)
+    document.isStandalone = false
     try require(try hasVectors(document), L("native.189"))
     let root = document.rootElement()!
     for image in try nodes(document, "//*[local-name()='image']") {
@@ -997,7 +1349,7 @@ func createCarrier(_ source: Data, id: String, vector: Data) throws -> (tag: Str
     for canvas in try nodes(document, "//*[@id='ChemOfficeCanvas']") { canvas.detach() }
     let bounds = attribute(root,"viewBox").replacingOccurrences(of: ",", with: " ").split(whereSeparator: \.isWhitespace).map(String.init)
     try require(bounds.count == 4, L("native.182"))
-    root.insertChild(element("rect", ["x":bounds[0], "y":bounds[1], "width":bounds[2], "height":bounds[3], "fill":"white", "id":"ChemOfficeCanvas"]), at: 0)
+    root.insertChild(element("rect", ["x":bounds[0], "y":bounds[1], "width":bounds[2], "height":bounds[3], "fill":"white", "fill-opacity":"0", "id":"ChemOfficeCanvas"]), at: 0)
     let tag = try encodeSource(source, id: id)
     root.addChild(element("image", ["x":"0", "y":"0", "width":"1", "height":"1", "opacity":"0", "href":"data:image/png;base64,\(try sourcePNG(tag).base64EncodedString())"]))
     if root.namespace(forPrefix: "xlink") == nil { root.addNamespace(XMLNode.namespace(withName: "xlink", stringValue: "http://www.w3.org/1999/xlink") as! XMLNode) }
@@ -1017,7 +1369,7 @@ func readCarrier(_ svg: Data) throws -> String {
     return tags[0]
 }
 
-func renderImage(_ data: Data, width: Int = 1024) throws -> NSBitmapImageRep {
+func renderImage(_ data: Data, width: Int = 1024, opaqueWhite: Bool = true) throws -> NSBitmapImageRep {
     var safeData = data
     if data.prefix(8) != Data([137,80,78,71,13,10,26,10]) {
         let document = try xml(data); try validateSVG(document); safeData = document.xmlData
@@ -1028,18 +1380,22 @@ func renderImage(_ data: Data, width: Int = 1024) throws -> NSBitmapImageRep {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: width*4, bitsPerPixel: 32),
           let context = NSGraphicsContext(bitmapImageRep: bitmap) else { throw ChemOfficeError(L("native.196")) }
     NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = context
-    NSColor.white.setFill(); NSRect(x:0,y:0,width:width,height:height).fill()
+    if opaqueWhite {
+        NSColor.white.setFill(); NSRect(x:0,y:0,width:width,height:height).fill()
+    } else {
+        NSColor.clear.setFill(); NSRect(x:0,y:0,width:width,height:height).fill(using: .copy)
+    }
     context.imageInterpolation = .high
     image.draw(in: NSRect(x:0,y:0,width:width,height:height), from: .zero, operation: .sourceOver, fraction: 1)
     context.flushGraphics(); NSGraphicsContext.restoreGraphicsState()
     return bitmap
 }
-func renderPNG(_ svg: Data, width: Int = 2048) throws -> Data {
+func renderPNG(_ svg: Data, width: Int = 2048, opaqueWhite: Bool = false) throws -> Data {
     var effectiveWidth = width
     if let aspect = try? svgAspect(svg), aspect.isFinite, aspect > 0 {
         effectiveWidth = max(256, min(width, Int((8000.0 / aspect).rounded())))
     }
-    guard let png = try renderImage(svg, width: effectiveWidth).representation(using: .png, properties: [:]) else { throw ChemOfficeError(L("native.197")) }
+    guard let png = try renderImage(svg, width: effectiveWidth, opaqueWhite: opaqueWhite).representation(using: .png, properties: [:]) else { throw ChemOfficeError(L("native.197")) }
     return png
 }
 // ChemDraw cannot export SVG artwork from a document with no objects. Keep a

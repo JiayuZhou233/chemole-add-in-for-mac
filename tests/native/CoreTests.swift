@@ -263,6 +263,34 @@ import Cocoa
             try require(text.contains("stroke-dasharray=\"2,2\""),"Dashed bond was unexpectedly modified")
             try require(!text.contains("scale(1,1)"),"Redundant identity group wrapper was not unwrapped")
         }
+        try check("InDraw SVG converts non-alphabetic dominant-baseline subscripts and superscripts to alphabetic y") {
+            let rawInDraw = Data("""
+            <svg xmlns="http://www.w3.org/2000/svg" width="120" height="80" viewBox="0 0 120 80">
+              <text fill="#000000" stroke="none" font-family="Arial" font-size="10pt" x="20" y="40" text-anchor="start" dominant-baseline="alphabetic">H</text>
+              <text fill="#000000" stroke="none" font-family="Arial" font-size="8pt" x="30" y="35.23" text-anchor="start" dominant-baseline="hanging">2</text>
+              <text fill="#000000" stroke="none" font-family="Arial" font-size="8pt" x="45" y="32" text-anchor="start" dominant-baseline="text-after-edge">+</text>
+              <text fill="#000000" stroke="none" font-family="Arial" font-size="10pt" x="60" y="40" text-anchor="middle" dominant-baseline="central">R</text>
+            </svg>
+            """.utf8)
+            let cleaned = try sanitizeInDrawSVG(rawInDraw)
+            let text = String(decoding:cleaned,as:UTF8.self)
+            try require(!text.contains("dominant-baseline=\"hanging\""),"Hanging baseline was not normalized")
+            try require(!text.contains("dominant-baseline=\"text-after-edge\""),"text-after-edge baseline was not normalized")
+            try require(!text.contains("dominant-baseline=\"central\""),"central baseline was not normalized")
+            try require(!text.contains("font-size=\"10pt\"") && !text.contains("font-size=\"8pt\""),"pt font sizes were not normalized to 96-DPI SVG user units")
+            let doc = try xml(cleaned)
+            let textNodes = try nodes(doc, "//*[local-name()='text']")
+            try require(textNodes.count == 4,"Expected 4 text nodes")
+            guard let yH = Double(attribute(textNodes[0],"y")),
+                  let ySub = Double(attribute(textNodes[1],"y")),
+                  let ySup = Double(attribute(textNodes[2],"y")),
+                  let yMid = Double(attribute(textNodes[3],"y")) else {
+                throw ChemOfficeError("Missing numeric y on normalized text nodes")
+            }
+            try require(ySub > yH + 2.0 && ySub < yH + 4.5,"Subscript '2' y=\(ySub) was not shifted below H baseline y=\(yH)")
+            try require(ySup < 32.0,"Superscript '+' y=\(ySup) was not shifted above text-after-edge y=32")
+            try require(yMid > 40.0,"Centered 'R' y=\(yMid) was not shifted down to alphabetic baseline")
+        }
         print("Passed \(count) native core checks")
     }
 }

@@ -120,6 +120,13 @@ if CommandLine.arguments.count == 4 && ["--open-document","--open-document-backg
         fputs("\(failure?.localizedDescription ?? L("native.launchTimeout"))\n", stderr)
         exit(2)
     }
+    if let openedApp = runningApplication(identifier),
+       openedApp.bundleIdentifier == ChemDrawApplication.inDrawBundle {
+        let ax = AXUIElementCreateApplication(openedApp.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax, 0.1)
+        _ = AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        _ = AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+    }
     print("opened")
     exit(0)
 }
@@ -365,6 +372,165 @@ func probeTrustAsync(requireSystemSettingsFrontmost: Bool) {
 }
 var interceptedClick = InterceptedMouseClick<() -> Void>()
 var inDrawTouchedSessionID: String?
+var inDrawAXEnabledPID: pid_t = 0
+
+func ensureInDrawAccessibility(_ pid: pid_t) {
+    guard pid > 0, inDrawAXEnabledPID != pid else { return }
+    inDrawAXEnabledPID = pid
+    DispatchQueue.global(qos: .userInteractive).async {
+        let ax = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(ax, 0.1)
+        _ = AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        _ = AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+    }
+}
+
+func inDrawTabBarContains(_ window: AXUIElement, _ point: CGPoint) -> Bool {
+    guard let winFrame = elementFrame(window), winFrame.width > 0, winFrame.height > 0 else { return false }
+    return point.x >= winFrame.minX && point.x <= winFrame.maxX
+        && point.y >= winFrame.minY && point.y <= winFrame.minY + 48
+}
+
+private func axDOMClasses(_ element: AXUIElement) -> [String] {
+    (attribute(element, "AXDOMClassList") as? [String]) ?? []
+}
+
+private func axElementMatchesTabTitle(_ tab: AXUIElement, expectedTitle: String, expectedPath: String) -> Bool {
+    let cleanExpected = expectedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    let cleanPath = expectedPath.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !cleanExpected.isEmpty || !cleanPath.isEmpty else { return false }
+    let expectedStem = (cleanExpected as NSString).deletingPathExtension
+    func matches(_ raw: String?) -> Bool {
+        guard var text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return false }
+        while text.hasPrefix("*") || text.hasPrefix("•") {
+            text = String(text.dropFirst()).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !text.isEmpty else { return false }
+        // InDraw macOS winform.js splits filenames with lastIndexOf('\\'), so tab titles on macOS
+        // contain the full POSIX path ("/Users/.../CFM-<uuid>.int") rather than just the basename.
+        if !cleanPath.isEmpty && text == cleanPath { return true }
+        if !cleanExpected.isEmpty && (text == cleanExpected || text.hasSuffix("/" + cleanExpected)) { return true }
+        if !expectedStem.isEmpty && (text == expectedStem || text.hasSuffix("/" + expectedStem) || text.contains(expectedStem)) {
+            return true
+        }
+        return false
+    }
+    for attrName in [kAXHelpAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
+        if matches(attribute(tab, attrName) as? String) { return true }
+    }
+    var pending = (attribute(tab, kAXChildrenAttribute) as? [AXUIElement]) ?? []
+    var visited = 0
+    while !pending.isEmpty && visited < 20 {
+        let child = pending.removeFirst(); visited += 1
+        for attrName in [kAXValueAttribute, kAXTitleAttribute, kAXHelpAttribute, kAXDescriptionAttribute] {
+            if matches(attribute(child, attrName) as? String) { return true }
+        }
+        if let grand = attribute(child, kAXChildrenAttribute) as? [AXUIElement] {
+            pending.append(contentsOf: grand)
+        }
+    }
+    return false
+}
+
+private func inDrawTabCloseZoneContains(_ tab: AXUIElement, _ point: CGPoint) -> Bool {
+    guard let tabFrame = elementFrame(tab), tabFrame.width >= 56, tabFrame.height > 0 else { return false }
+    // InDraw's .tab has padding: 0 8px and .close-btn is 24x24px on the right edge.
+    return point.x >= tabFrame.maxX - 34 && point.x <= tabFrame.maxX - 4
+        && point.y >= tabFrame.minY && point.y <= tabFrame.maxY
+}
+
+private func findInDrawActiveTabInTopStrip(_ window: AXUIElement, winFrame: CGRect, expectedTitle: String, expectedPath: String) -> AXUIElement? {
+    var queue = [window]
+    var visited = 0
+    while !queue.isEmpty && visited < 160 {
+        let el = queue.removeFirst(); visited += 1
+        AXUIElementSetMessagingTimeout(el, 0.02)
+        if let f = elementFrame(el), f.height > 0, f.minY > winFrame.minY + 52 { continue }
+        let classes = axDOMClasses(el)
+        if classes.contains("tab") && !classes.contains("home") && classes.contains("active"),
+           axElementMatchesTabTitle(el, expectedTitle: expectedTitle, expectedPath: expectedPath) {
+            return el
+        }
+        if let children = attribute(el, kAXChildrenAttribute) as? [AXUIElement] {
+            queue.append(contentsOf: children)
+        }
+    }
+    return nil
+}
+
+func inDrawTabCloseContains(_ window: AXUIElement, pid: pid_t, _ point: CGPoint, expectedTitle: String, expectedPath: String) -> Bool {
+    guard let winFrame = elementFrame(window), winFrame.width > 0, winFrame.height > 0,
+          point.x >= winFrame.minX, point.x <= winFrame.maxX,
+          point.y >= winFrame.minY, point.y <= winFrame.minY + 48 else { return false }
+    let t0 = Date()
+    let axApp = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(axApp, 0.06)
+    if inDrawAXEnabledPID != pid {
+        inDrawAXEnabledPID = pid
+        _ = AXUIElementSetAttributeValue(axApp, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        _ = AXUIElementSetAttributeValue(axApp, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+    }
+    var hit: AXUIElement?
+    let hitStatus = AXUIElementCopyElementAtPosition(axApp, Float(point.x), Float(point.y), &hit)
+    var hitRole = ""
+    var hitClasses = [String]()
+    var matched = false
+    var sawCloseBtn = false
+    var matchedVia = "none"
+
+    if hitStatus == .success, let hitElement = hit {
+        hitRole = attribute(hitElement, kAXRoleAttribute) as? String ?? ""
+        hitClasses = axDOMClasses(hitElement)
+        var current: AXUIElement? = hitElement
+        for _ in 0..<10 {
+            guard let el = current else { break }
+            AXUIElementSetMessagingTimeout(el, 0.03)
+            let classes = axDOMClasses(el)
+            if classes.contains("close-btn") || classes.contains("close-icon") {
+                sawCloseBtn = true
+            }
+            if classes.contains("tab") {
+                if classes.contains("home") {
+                    matched = false; matchedVia = "home-tab"
+                } else if classes.contains("active"), axElementMatchesTabTitle(el, expectedTitle: expectedTitle, expectedPath: expectedPath) {
+                    matched = sawCloseBtn || inDrawTabCloseZoneContains(el, point)
+                    matchedVia = sawCloseBtn ? "hit-close-btn" : (matched ? "hit-tab-zone" : "hit-tab-body")
+                } else {
+                    matchedVia = "other-tab"
+                }
+                break
+            }
+            if classes.isEmpty,
+               (attribute(el, kAXRoleAttribute) as? String) == kAXGroupRole as String,
+               let f = elementFrame(el), f.height >= 22, f.height <= 40, f.width >= 56,
+               axElementMatchesTabTitle(el, expectedTitle: expectedTitle, expectedPath: expectedPath) {
+                matched = inDrawTabCloseZoneContains(el, point)
+                matchedVia = matched ? "group-zone" : "group-body"
+                break
+            }
+            if let parentRaw = attribute(el, kAXParentAttribute),
+               CFGetTypeID(parentRaw) == AXUIElementGetTypeID() {
+                current = unsafeBitCast(parentRaw, to: AXUIElement.self)
+            } else {
+                break
+            }
+        }
+    }
+
+    if matchedVia == "none", let activeTab = findInDrawActiveTabInTopStrip(window, winFrame: winFrame, expectedTitle: expectedTitle, expectedPath: expectedPath) {
+        matched = inDrawTabCloseZoneContains(activeTab, point)
+        matchedVia = matched ? "strip-scan-zone" : "strip-scan-miss"
+    }
+
+    if ProcessInfo.processInfo.environment["CFM_DIAGNOSTICS"] == "1" {
+        let ms = Int((Date().timeIntervalSince(t0) * 1000).rounded())
+        emit(["event": "indraw_tab_bar_click", "matched": matched, "via": matchedVia,
+              "hitStatus": Int(hitStatus.rawValue), "hitRole": hitRole, "hitClasses": hitClasses,
+              "sawCloseBtn": sawCloseBtn, "relX": Int((point.x - winFrame.minX).rounded()),
+              "relY": Int((point.y - winFrame.minY).rounded()), "ms": ms])
+    }
+    return matched
+}
 
 func emit(_ object: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject:object) else { return }
@@ -905,33 +1071,52 @@ let callback: CGEventTapCallBack = { _, type, event, _ in
     guard closeKey || quitKey || type == .leftMouseDown || type == .rightMouseDown,
           let title = current["windowTitle"] as? String else { return Unmanaged.passUnretained(event) }
     let candidateWindow: AXUIElement?
+    var candidateAppPID = front.processIdentifier
     if matchesSessionApplication(front, current) {
+        if isInDrawSession { ensureInDrawAccessibility(front.processIdentifier) }
         candidateWindow = managedWindow(front, title, isInDraw: isInDrawSession)
     } else if type == .leftMouseDown {
         // Under cgSessionEventTap (and macOS ThemeWidgetControlViewService traffic lights),
-        // also catch direct clicks on an inactive ChemDraw/InDraw window's red close button.
-        candidateWindow = serviceCloseWindow(event.location, title, isInDraw: isInDrawSession)
+        // also catch direct clicks on an inactive ChemDraw/InDraw window's red close button
+        // or InDraw's top tab-bar close button.
+        if let win = serviceCloseWindow(event.location, title, isInDraw: isInDrawSession) {
+            candidateWindow = win
+        } else if isInDrawSession,
+                  let ownerPID = frontWindowAtPoint(event.location)?.pid,
+                  let ownerApp = NSRunningApplication(processIdentifier: ownerPID),
+                  matchesSessionApplication(ownerApp, current),
+                  let win = managedWindow(ownerApp, title, isInDraw: true) {
+            candidateAppPID = ownerPID
+            ensureInDrawAccessibility(ownerPID)
+            candidateWindow = win
+        } else {
+            candidateWindow = nil
+        }
     } else {
         candidateWindow = nil
     }
     guard let window = candidateWindow else { return Unmanaged.passUnretained(event) }
     // Preview export uses an independent saved file. Keep native typing and
     // dialogs responsive, and queue a close behind any in-flight save.
-    let closeClick = type == .leftMouseDown && closeButtonContains(window, event.location)
-    if isInDrawSession && (type == .leftMouseDown || type == .rightMouseDown) && !closeClick,
+    let redButtonClick = type == .leftMouseDown && closeButtonContains(window, event.location)
+    let tabCloseClick = isInDrawSession && type == .leftMouseDown && !redButtonClick
+        && inDrawTabCloseContains(window, pid: candidateAppPID, event.location, expectedTitle: title, expectedPath: current["path"] as? String ?? "")
+    let closeClick = redButtonClick || tabCloseClick
+    let inTabBar = isInDrawSession && (type == .leftMouseDown || type == .rightMouseDown) && inDrawTabBarContains(window, event.location)
+    if isInDrawSession && (type == .leftMouseDown || type == .rightMouseDown) && !closeClick && !inTabBar,
        matchesSessionApplication(front, current),
        let sid = current["id"] as? String {
         inDrawTouchedSessionID = sid
     }
     if closeKey || quitKey || closeClick {
-        let gesture = quitKey ? "command-q" : (closeKey ? "command-w" : "red-button")
+        let gesture = quitKey ? "command-q" : ((closeKey || tabCloseClick) ? "command-w" : "red-button")
         let sid = current["id"] as? String ?? ""
         let skipSave = isInDrawSession && inDrawTouchedSessionID != sid
         if isInDrawSession { inDrawTouchedSessionID = nil }
         let request: [String:Any] = ["event": "close", "gesture": gesture,
                                    "id":sid,"path":current["path"] as? String ?? "","skipSave":skipSave]
         if closeClick {
-            interceptedClick.intercept(targetPID:front.processIdentifier,eventNumber:event.getIntegerValueField(.mouseEventNumber)) { emit(request) }
+            interceptedClick.intercept(targetPID:candidateAppPID,eventNumber:event.getIntegerValueField(.mouseEventNumber)) { emit(request) }
         } else if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
             emit(request)
         }
@@ -988,6 +1173,10 @@ let exitObserver = NSWorkspace.shared.notificationCenter.addObserver(forName:NSW
 monitorLoop.run(
     parentIsAlive: {
         probeTrustAsync(requireSystemSettingsFrontmost: true)
+        if state()["chemBundle"] as? String == ChemDrawApplication.inDrawBundle,
+           let app = runningApplication(ChemDrawApplication.inDrawBundle) {
+            ensureInDrawAccessibility(app.processIdentifier)
+        }
         return getppid() == parentPID && kill(parentPID, 0) == 0
     },
     cleanup: { teardownTap() },

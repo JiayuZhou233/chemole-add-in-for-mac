@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import Cocoa
+import CoreText
 import CryptoKit
 import zlib
 
@@ -887,6 +888,99 @@ private func unwrapRedundantInDrawGroups(_ element: XMLElement) {
     }
 }
 
+private func parseSVGFontSizePx(_ raw: String) -> Double? {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !s.isEmpty else { return nil }
+    let units: [(String, Double)] = [
+        ("pt", 96.0 / 72.0), ("px", 1.0), ("pc", 16.0),
+        ("in", 96.0), ("cm", 96.0 / 2.54), ("mm", 96.0 / 25.4)
+    ]
+    for (suffix, scale) in units {
+        if s.hasSuffix(suffix),
+           let v = Double(s.dropLast(suffix.count).trimmingCharacters(in: .whitespacesAndNewlines)),
+           v > 0, v.isFinite {
+            return v * scale
+        }
+    }
+    if let v = Double(s), v > 0, v.isFinite { return v }
+    return nil
+}
+
+private func inheritedSVGAttribute(_ node: XMLElement, name: String) -> String {
+    var current: XMLElement? = node
+    while let el = current {
+        let value = attribute(el, name).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !value.isEmpty { return value }
+        current = el.parent as? XMLElement
+    }
+    return ""
+}
+
+private func normalizeInDrawTextNode(_ node: XMLElement) {
+    guard node.localName == "text" || node.localName == "tspan" else { return }
+    let rawFontSize = inheritedSVGAttribute(node, name: "font-size")
+    let fontSizePx = parseSVGFontSizePx(rawFontSize)
+
+    // Convert CSS pt/in/cm/mm font-size into 96-DPI SVG user units so macOS CoreSVG
+    // (which interprets pt at 72 DPI) matches Chromium/Office's 96-DPI layout metrics.
+    if let localFontSize = node.attribute(forName: "font-size")?.stringValue,
+       localFontSize.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasSuffix("pt"),
+       let px = parseSVGFontSizePx(localFontSize) {
+        node.removeAttribute(forName: "font-size")
+        node.addAttribute(XMLNode.attribute(withName: "font-size", stringValue: formatSVGCoord(CGFloat(px))) as! XMLNode)
+    }
+
+    // Microsoft Office's SVG engine ignores `dominant-baseline` (e.g. `hanging` used by
+    // InDraw's canvas2svg for subscripts like NH₂ / CO₂H) and renders every text element
+    // as `alphabetic`, shifting subscripts up into superscript position. Convert any
+    // non-alphabetic baseline into an explicit `alphabetic` y-coordinate using CoreText
+    // font metrics matching Chromium Canvas2D's baseline table.
+    let baseline = attribute(node, "dominant-baseline").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !baseline.isEmpty, baseline != "alphabetic", baseline != "auto",
+          let sizePx = fontSizePx else { return }
+
+    let rawFamily = inheritedSVGAttribute(node, name: "font-family")
+    let primaryFamily = rawFamily
+        .split(separator: ",")
+        .first
+        .map { $0.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'"))) }
+        .flatMap { $0.isEmpty ? nil : $0 } ?? "Arial"
+    let ctFont = CTFontCreateWithName(primaryFamily as CFString, CGFloat(sizePx), nil)
+    let ascent = Double(CTFontGetAscent(ctFont))
+    let descent = Double(CTFontGetDescent(ctFont))
+
+    let deltaY: Double
+    switch baseline {
+    case "hanging":
+        deltaY = 0.8 * ascent
+    case "text-before-edge", "text-top", "top":
+        deltaY = ascent
+    case "central", "middle":
+        deltaY = (ascent - descent) * 0.5
+    case "text-after-edge", "ideographic", "text-bottom", "bottom":
+        deltaY = -descent
+    case "mathematical":
+        deltaY = 0.5 * ascent
+    default:
+        return
+    }
+
+    let yRaw = attribute(node, "y").trimmingCharacters(in: .whitespacesAndNewlines)
+    let yVal: Double
+    if let parsed = Double(yRaw), parsed.isFinite {
+        yVal = parsed
+    } else if yRaw.isEmpty && node.localName == "text" {
+        yVal = 0.0
+    } else {
+        return
+    }
+
+    node.removeAttribute(forName: "y")
+    node.addAttribute(XMLNode.attribute(withName: "y", stringValue: formatSVGCoord(CGFloat(yVal + deltaY))) as! XMLNode)
+    node.removeAttribute(forName: "dominant-baseline")
+    node.addAttribute(XMLNode.attribute(withName: "dominant-baseline", stringValue: "alphabetic") as! XMLNode)
+}
+
 func sanitizeInDrawSVG(_ data: Data) throws -> Data {
     let document = try xml(data)
     guard let root = document.rootElement(), root.localName == "svg" else { throw ChemOfficeError(L("native.184")) }
@@ -930,6 +1024,7 @@ func sanitizeInDrawSVG(_ data: Data) throws -> Data {
         // Expand simple stroked bond paths into closed filled contours (matching ChemDraw's
         // filled-polygon SVG style) so Office's SVG rasterizer renders angled bonds cleanly.
         expandInDrawStrokedPath(node)
+        normalizeInDrawTextNode(node)
     }
     unwrapRedundantInDrawGroups(root)
     document.isStandalone = false
